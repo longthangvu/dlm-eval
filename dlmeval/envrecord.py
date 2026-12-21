@@ -1,0 +1,97 @@
+"""The environment record of a run (docs/05_end_to_end.md, "Environment"): software versions, the
+device, and the power, clock and thermal state, best effort. Written beside a run's manifest at its
+start and again at its end, so drift during a run shows.
+
+    python -m dlmeval.envrecord            # print this machine's record
+"""
+
+from __future__ import annotations
+
+import json
+import platform
+import shutil
+import subprocess
+import sys
+import time
+
+
+def _cmd(*args: str, timeout: float = 10.0) -> str | None:
+    if not shutil.which(args[0]):
+        return None
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except Exception:  # noqa: BLE001
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _versions() -> dict:
+    out = {"python": platform.python_version()}
+    for mod in ("torch", "transformers", "lm_eval", "datasets", "numpy", "tvm_ffi"):
+        try:
+            m = __import__(mod)
+            out[mod] = getattr(m, "__version__", "?")
+        except Exception:  # noqa: BLE001
+            out[mod] = None
+    try:
+        import torch  # noqa: PLC0415
+
+        out["torch_cuda"] = torch.version.cuda
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _nvidia() -> dict | None:
+    q = ("name,driver_version,pstate,clocks.sm,clocks.mem,clocks.max.sm,clocks.max.mem,power.draw,power.limit,"
+         "temperature.gpu,clocks_throttle_reasons.active,persistence_mode")
+    s = _cmd("nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader")
+    if not s:
+        return None
+    vals = [v.strip() for v in s.splitlines()[0].split(",")]
+    return dict(zip(q.split(","), vals))
+
+
+def _jetson() -> dict | None:
+    if not shutil.which("nvpmodel") and not _read("/etc/nv_tegra_release"):
+        return None
+    rec = {"nvpmodel": _cmd("nvpmodel", "-q"), "l4t": _read("/etc/nv_tegra_release")}
+    for name, path in (("gpu_cur_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/cur_freq"),
+                       ("gpu_max_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/max_freq"),
+                       ("emc_rate", "/sys/kernel/debug/bpmp/debug/clk/emc/rate"),
+                       ("thermal_zone0_mC", "/sys/class/thermal/thermal_zone0/temp")):
+        rec[name] = _read(path)
+    return rec
+
+
+def _mac() -> dict | None:
+    if platform.system() != "Darwin":
+        return None
+    return {"chip": _cmd("sysctl", "-n", "machdep.cpu.brand_string"), "memsize": _cmd("sysctl", "-n", "hw.memsize"),
+            "macos": platform.mac_ver()[0], "pmset_therm": _cmd("pmset", "-g", "therm"),
+            "power_source": _cmd("pmset", "-g", "ps"), "lowpowermode": _cmd("pmset", "-g")}
+
+
+def _read(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def record() -> dict:
+    from dlmeval import presets  # noqa: PLC0415
+
+    rec = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "platform": platform.platform(),
+           "machine": platform.machine(), "versions": _versions(), **presets.provenance()}
+    for key, fn in (("nvidia", _nvidia), ("jetson", _jetson), ("mac", _mac)):
+        v = fn()
+        if v:
+            rec[key] = v
+    return rec
+
+
+if __name__ == "__main__":
+    json.dump(record(), sys.stdout, indent=2)
+    print()

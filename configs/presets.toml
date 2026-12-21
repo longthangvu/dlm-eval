@@ -1,0 +1,79 @@
+# Machine presets. A preset fixes the compile target, the device the artifacts run on and the
+# machine facts the configuration selector uses. ws, orin and m4 are the three machines of the
+# published evaluation; cuda and metal are generic presets for any other machine of that backend
+# (see docs/01_setup.md, "Adding a machine").
+#
+#   backend          cuda | metal: the TVM device kind, and the torch device (cuda | mps)
+#   target           "local": the local CUDA device's own target (Target.from_device, plus its L2 size,
+#                    which DispatchAttention's kernels use); otherwise a fixed TVM target dict
+#   host_target      the LLVM target of the host code, for a fixed target
+#   gpu_units        SMs (CUDA) or GPU cores (Metal), for a fixed target; "local" reads the device
+#   ctas_per_sm      DispatchAttention's min_ctas = ctas_per_sm * gpu_units (DLM_ATTN_CTAS_PER_SM
+#                    overrides it). Chosen per device by sweep: ws 4, orin 2, m4 16.
+#   dtype            model dtype of TVM builds (m4: fp16; Metal has no bf16 in TVM's codegen here)
+#   mem_budget_gib   peak memory one deployment may use (the selector's memory constraint)
+#   datasheet_*      documented architectural values, with their source (architectural bounds)
+#   device           the torch device runs use
+#   retries          reruns of a task after a transient out-of-memory error (orin: NvMap / caching
+#                    allocator asserts under unified memory)
+#   slice_hours      restart a task's process after about this many hours, resuming from its request
+#                    cache (MPS: a process's footprint grows 3-4 GiB/h)
+
+[ws]
+description = "Workstation: NVIDIA RTX 4500 Ada (sm_89), 24 GB GDDR6"
+backend = "cuda"
+target = "local"
+gpu_units = "local"
+ctas_per_sm = 4
+dtype = "bfloat16"
+mem_budget_gib = 22.0
+datasheet_bw_GBps = 432.0   # 192-bit GDDR6 at 18 Gbps (NVIDIA RTX 4500 Ada datasheet)
+device = "cuda:0"
+
+[orin]
+description = "NVIDIA Jetson Orin NX 16 GB (sm_87), unified LPDDR5"
+backend = "cuda"
+target = { kind = "cuda", arch = "sm_87", max_shared_memory_per_block = 49152, max_threads_per_block = 1024, thread_warp_size = 32, registers_per_block = 65536, l2_cache_size_bytes = 2097152 }
+host_target = { kind = "llvm", mtriple = "aarch64-linux-gnu", mcpu = "cortex-a78" }
+gpu_units = 8
+ctas_per_sm = 2
+dtype = "bfloat16"
+mem_budget_gib = 13.5       # unified 15.3 GB, less what the OS and the CPU side need
+last_logits_rows = 2         # the one-row LM head runs as a slow cuBLAS GEMV (10.0 ms vs 5.1 ms for 2 rows)
+datasheet_bw_GBps = 102.4   # 128-bit LPDDR5 (NVIDIA Jetson Orin NX datasheet)
+device = "cuda:0"
+retries = 1
+
+[m4]
+description = "Apple Mac mini M4 (10 GPU cores), 16 GB unified LPDDR5X"
+backend = "metal"
+# apple-m4 needs LLVM >= 19; apple-m3 is the newest CPU LLVM 18 knows (host glue only)
+target = { kind = "metal", max_threads_per_block = 1024, max_shared_memory_per_block = 32768, thread_warp_size = 32, max_function_args = 31 }
+host_target = { kind = "llvm", mtriple = "arm64-apple-macos", mcpu = "apple-m3" }
+gpu_units = 10
+ctas_per_sm = 16
+dtype = "float16"
+mem_budget_gib = 11.8       # Metal recommendedMaxWorkingSetSize on a 16 GB M4
+datasheet_bw_GBps = 120.0   # LPDDR5X (Apple M4 specifications)
+device = "mps"
+slice_hours = 0.75
+
+[cuda]
+description = "Any local NVIDIA GPU (target from the device)"
+backend = "cuda"
+target = "local"
+gpu_units = "local"
+ctas_per_sm = 4
+dtype = "bfloat16"
+device = "cuda:0"
+
+[metal]
+description = "Any Apple-silicon Mac (the m4 target; set gpu_units to the GPU core count)"
+backend = "metal"
+target = { kind = "metal", max_threads_per_block = 1024, max_shared_memory_per_block = 32768, thread_warp_size = 32, max_function_args = 31 }
+host_target = { kind = "llvm", mtriple = "arm64-apple-macos", mcpu = "apple-m3" }
+gpu_units = 10
+ctas_per_sm = 16
+dtype = "float16"
+device = "mps"
+slice_hours = 0.75

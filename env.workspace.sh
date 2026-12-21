@@ -7,4 +7,6 @@ export DLMEVAL_OUT="$_here/../results/dlmeval"
 export DLMEVAL_ARTIFACTS="$_here/../artifacts"
 export DLMEVAL_TUNE="$_here/../results/tune"
 export DLMEVAL_HISTORY="$_here/../results"
+
+export DLMEVAL_TUNE_READONLY=1
 unset _here

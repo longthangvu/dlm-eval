@@ -18,5 +18,111 @@ and `tirx_head`.
 
 ## Code
 
+Copied files come from development workspace commit `3aa288d`, with their imports renamed
+(`harness.*`, `dlm.*` -> `dlmeval.*`). Comments that cited the workspace's dated plans, validations and
+host notes were dropped, and comments naming workspace paths were repointed to the copies here.
+
 | File | Source (workspace path) | Notes |
 |---|---|---|
+| `dlmeval/artifact.py` | `harness/artifact.py` | paths from dlmeval.paths |
+| `dlmeval/bench/attention.py` | `harness/bench/attention.py` | copied |
+| `dlmeval/bench/hostops.py` | `harness/bench/hostops.py` | copied |
+| `dlmeval/bench/shape_invariance.py` | `harness/bench/shape_invariance.py` | copied |
+| `dlmeval/build/export.py` | `harness/bare/export.py` | pruned: kept flags only; artifacts named by --name; no cross builds |
+| `dlmeval/build/kernel_map.py` | `harness/bare/kernel_map.py` | copied |
+| `dlmeval/build/kernels.py` | `harness/bare/kernels.py` | pruned: no CLI |
+| `dlmeval/build/lift.py` | `harness/bare/lift.py` | copied |
+| `dlmeval/build/nn_decoder.py` | `harness/bare/nn_decoder.py` | pruned: no `fused` attention |
+| `dlmeval/build/patterns.py` | `dlm/compile/patterns.py` | copied |
+| `dlmeval/build/pipeline.py` | `harness/bare/pipeline.py` | copied |
+| `dlmeval/build/spec.py` | `harness/bare/spec.py` | copied |
+| `dlmeval/build/testing.py` | `harness/bare/testing.py` | copied |
+| `dlmeval/hf.py` | `harness/hf.py` | copied |
+| `dlmeval/models/fast_dllm_v2/__init__.py` | `dlm/models/fast_dllm_v2/__init__.py` | pruned: no callback / in-graph designs |
+| `dlmeval/models/fast_dllm_v2/bare.py` | `dlm/models/fast_dllm_v2/bare.py` | copied |
+| `dlmeval/models/fast_dllm_v2/config.py` | `dlm/models/fast_dllm_v2/config.py` | pruned |
+| `dlmeval/models/fast_dllm_v2/multistep.py` | `dlm/models/fast_dllm_v2/multistep.py` | copied |
+| `dlmeval/models/fast_dllm_v2/profile.py` | `dlm/models/fast_dllm_v2/profile.py` | copied |
+| `dlmeval/models/fast_dllm_v2/replay.py` | `dlm/models/fast_dllm_v2/replay.py` | copied |
+| `dlmeval/models/fast_dllm_v2/runners.py` | `dlm/models/fast_dllm_v2/runners.py` | pruned: HF runner only |
+| `dlmeval/models/nemotron_diffusion/__init__.py` | `dlm/models/nemotron_diffusion/__init__.py` | copied |
+| `dlmeval/models/nemotron_diffusion/bare.py` | `dlm/models/nemotron_diffusion/bare.py` | copied |
+| `dlmeval/models/nemotron_diffusion/config.py` | `dlm/models/nemotron_diffusion/config.py` | pruned: no GGUF |
+| `dlmeval/models/nemotron_diffusion/multistep.py` | `dlm/models/nemotron_diffusion/multistep.py` | copied |
+| `dlmeval/models/nemotron_diffusion/profile.py` | `dlm/models/nemotron_diffusion/profile.py` | copied |
+| `dlmeval/models/nemotron_diffusion/replay.py` | `dlm/models/nemotron_diffusion/replay.py` | copied |
+| `dlmeval/models/nemotron_diffusion/runners.py` | `dlm/models/nemotron_diffusion/runners.py` | pruned: bf16 weights only |
+| `dlmeval/models/sdar/__init__.py` | `dlm/models/sdar/__init__.py` | copied |
+| `dlmeval/models/sdar/bare.py` | `dlm/models/sdar/bare.py` | copied |
+| `dlmeval/models/sdar/config.py` | `dlm/models/sdar/config.py` | copied |
+| `dlmeval/models/sdar/decode.py` | `dlm/models/sdar/decode.py` | copied |
+| `dlmeval/models/sdar/hf_compat.py` | `dlm/models/sdar/hf_compat.py` | copied |
+| `dlmeval/models/sdar/profile.py` | `dlm/models/sdar/profile.py` | copied |
+| `dlmeval/models/sdar/replay.py` | `dlm/models/sdar/replay.py` | copied |
+| `dlmeval/models/sdar/runners.py` | `dlm/models/sdar/runners.py` | copied |
+| `dlmeval/mps.py` | `harness/mps.py` | copied |
+| `dlmeval/port.py` | `harness/port.py` | pruned: the fields the evaluation uses |
+| `dlmeval/profile/analyze.py` | `harness/profile/analyze.py` | copied |
+| `dlmeval/profile/bounds.py` | `harness/profile/bounds.py` | copied |
+| `dlmeval/profile/counter.py` | `harness/profile/counter.py` | copied |
+| `dlmeval/profile/gpu_total.py` | `harness/profile/gpu_total.py` | copied |
+| `dlmeval/profile/hooks.py` | `harness/profile/hooks.py` | past_len moved to dlmeval/cache.py |
+| `dlmeval/profile/hostcount.py` | `harness/multistep/hostcount.py` | copied |
+| `dlmeval/profile/kernel_classes.py` | `harness/profile/kernel_classes.py` | copied |
+| `dlmeval/profile/ledger.py` | `harness/profile/ledger.py` | copied |
+| `dlmeval/profile/lm_scale.py` | `harness/profile/lm_scale.py` | copied |
+| `dlmeval/profile/metal_counters.py` | `harness/profile/metal_counters.py` | copied |
+| `dlmeval/profile/nsys_parse.py` | `harness/profile/nsys_parse.py` | copied |
+| `dlmeval/profile/peaks.py` | `harness/profile/peaks.py` | copied |
+| `dlmeval/profile/ranges.py` | `harness/profile/ranges.py` | copied |
+| `dlmeval/profile/roofline.py` | `harness/profile/roofline.py` | copied |
+| `dlmeval/profile/run.py` | `harness/profile/run.py` | copied |
+| `dlmeval/profile/xctrace_parse.py` | `harness/profile/xctrace_parse.py` | copied |
+| `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | copied |
+| `dlmeval/report/gate.py` | `harness/eval/gate.py` | copied |
+| `dlmeval/report/latency.py` | `harness/eval/report_latency.py` | copied |
+| `dlmeval/report/rescore.py` | `harness/eval/rescore.py` | copied |
+| `dlmeval/run/bare_runner.py` | `harness/bare/runner.py` | copied |
+| `dlmeval/run/lm_eval.py` | `harness/eval/lm_eval.py` | pruned: hf and bare backends, generative tasks |
+| `dlmeval/run/multistep_driver.py` | `harness/multistep/driver.py` | copied |
+| `dlmeval/run/records.py` | `harness/eval/records.py` | copied |
+| `dlmeval/run/runner.py` | `harness/eval/runner.py` | copied |
+| `dlmeval/run/scoring.py` | `harness/eval/scoring.py` | copied |
+| `dlmeval/run/suite.py` | `harness/eval/suite.py` | rewritten: configurations, run ids and manifests |
+| `dlmeval/select/compile_cost.py` | `harness/costmodel/compile_cost.py` | copied |
+| `dlmeval/select/configure.py` | `harness/costmodel/configure.py` | copied |
+| `dlmeval/select/estimate.py` | `harness/costmodel/estimate.py` | copied |
+| `dlmeval/select/evaluate.py` | `harness/costmodel/evaluate.py` | copied |
+| `dlmeval/select/kind_bench.py` | `harness/bare/kind_bench.py` | copied |
+| `dlmeval/select/log.py` | `harness/loopstudy/log.py` | copied |
+| `dlmeval/select/policy.py` | `harness/costmodel/policy.py` | copied |
+| `dlmeval/select/profile.py` | `harness/costmodel/profile.py` | copied |
+| `dlmeval/select/replay.py` | `harness/loopstudy/replay.py` | copied |
+| `dlmeval/select/workload.py` | `harness/costmodel/workload.py` | copied |
+| `tests/models/test_fast_dllm_v2_bare.py` | `dlm/models/fast_dllm_v2/tests/test_bare.py` | copied |
+| `tests/models/test_fast_dllm_v2_multistep.py` | `dlm/models/fast_dllm_v2/tests/test_multistep.py` | copied |
+| `tests/models/test_nemotron_bare.py` | `dlm/models/nemotron_diffusion/tests/test_bare.py` | copied |
+| `tests/models/test_nemotron_multistep.py` | `dlm/models/nemotron_diffusion/tests/test_multistep.py` | copied |
+| `tests/models/test_sdar_bare.py` | `dlm/models/sdar/tests/test_bare.py` | copied |
+| `tests/models/test_sdar_compat.py` | `dlm/models/sdar/tests/test_compat.py` | copied |
+| `tests/models/test_sdar_multistep.py` | `dlm/models/sdar/tests/test_multistep.py` | copied |
+| `tests/test_bare.py` | `harness/tests/test_bare.py` | pruned: no `fused` cases; export-default tests rewritten for the kept flags |
+| `tests/test_harness.py` | `harness/tests/test_harness.py` | pruned: no `harness.verify` |
+| `tests/test_hf_baselines.py` | `harness/tests/test_hf_baselines.py` | pruned: the three ports; no budget, GGUF or log-likelihood checks |
+| `tests/test_profile.py` | `harness/tests/test_profile.py` | pruned: the three ports; no `host_split` |
+| `tests/test_report_accuracy.py` | `harness/tests/test_paper_accuracy.py` | pruned: no old suite CLI |
+| `tests/test_select_configure.py` | `harness/tests/test_costmodel_configure.py` | copied |
+| `tests/test_select_estimate.py` | `harness/tests/test_costmodel_estimate.py` | copied |
+| `tests/test_select_evaluate.py` | `harness/tests/test_costmodel_evaluate.py` | copied |
+| `tests/test_select_replay.py` | `harness/tests/test_loopstudy.py` | pruned: no `multistep.width` |
+| `tests/test_select_workload.py` | `harness/tests/test_costmodel_workload.py` | copied |
+| `dlmeval/run/eval.sh` | `harness/eval/eval.sh` | pruned to the 7 tasks and the hf / bare backends |
+| `dlmeval/run/tasks/**` | `harness/eval/tasks/** (the 7 tasks)` | copied |
+| `dlmeval/presets.py, configs/presets.toml` | `harness/hosts.py, hosts.toml` | rewritten: machine presets |
+| `configs/<model>.toml` | `scripts/paper_suite.sh, scripts/costmodel_p{2,7}.sh, results/costmodel/*/deploy_*.json` | generated once; see docs/04_configuration.md |
+| `tests/test_configs.py` | new | |
+| `dlmeval/paths.py` | new | |
+| `dlmeval/manifest.py` | new | |
+| `dlmeval/envrecord.py` | new | |
+| `dlmeval/configs.py` | new | |
+| `dlmeval/cache.py (past_len from harness/profile/hooks.py)` | new | |

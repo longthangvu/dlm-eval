@@ -1,0 +1,114 @@
+# Fast-dLLM v2 1.5B: builds and configurations per preset (docs/03_builds.md, docs/04_configuration.md).
+#
+# [builds.<preset>.<build>]: an artifact directory under DLMEVAL_ARTIFACTS and the export flags that
+# make it (python -m dlmeval.build.export <model> --name <artifact> <export>). Every build also
+# combines parallel matmuls, lifts parameter-only work, keeps the KV cache in place and stacks GQA
+# query groups. `historical`: the artifact the published runs used (it keeps its development name).
+# [configs.<name>]: what a run executes. backend hf (B0, B1) or bare (a build plus runner args);
+# per-preset tables override the common fields. A config without an entry for a preset does not
+# apply there.
+
+model = "fast_dllm_v2"
+
+[builds.ws]
+b2 = { artifact = "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_cap8k", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_r1_k7_tir_cap8k --kv-replace concat --matmul-out fp32 --no-last-logits --cuda-graph --kv-cap 8192", historical = true }  # B2: the generic build (DLM adaptations pinned off)
+sel_tw = { artifact = "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_tw_cap8k", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k --kv-bias inplace --guesses 3 --kv-replace inplace --kv-cap 8192 --cuda-graph-twins block,block_m1,block_m2,block_m3", historical = true }  # selection build, graphed twins (graph set chosen at run time)
+sel_ng = { artifact = "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_ng", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k --kv-bias inplace --guesses 3 --kv-replace inplace", historical = true }  # selection build, no CUDA graphs
+b2_dense = { artifact = "fast_dllm_v2_ws_b2_dense", export = "--cublas --reuse-selected --kv-replace concat --matmul-out fp32 --no-last-logits --cuda-graph --kv-cap 8192 --kv-attn dense" }  # E3.5: B2 with the decoder's own dense attention
+chain_fix1 = { artifact = "fast_dllm_v2_ws_chain_fix1", export = "--cublas --reuse-selected --kv-replace concat --matmul-out model --no-last-logits --cuda-graph --kv-cap 8192" }  # E3.5 chain: projections write the model dtype
+chain_fix2 = { artifact = "fast_dllm_v2_ws_chain_fix2", export = "--cublas --reuse-selected --kv-replace concat --matmul-out model --last-logits --cuda-graph --kv-cap 8192" }  # E3.5 chain: last-row logits
+chain_window = { artifact = "fast_dllm_v2_ws_chain_window", export = "--cublas --reuse-selected --kv-replace inplace --matmul-out model --last-logits --cuda-graph --kv-cap 8192" }  # E3.3/E3.5 chain: in-place window
+
+[builds.orin]
+b2 = { artifact = "fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_r1_k7_tir_gen", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_r1_k7_tir_gen --kv-replace concat --matmul-out fp32 --no-last-logits --cuda-graph --kv-cap 4096", historical = true }  # B2: the generic build (DLM adaptations pinned off)
+sel_tw = { artifact = "fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_k7_tir_rep_g3_tw_cap4k", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_k7_tir_rep_g3 --kv-bias inplace --guesses 3 --kv-replace inplace --kv-cap 4096 --cuda-graph-twins block,block_m1,block_m2,block_m3", historical = true }  # selection build, graphed twins (graph set chosen at run time)
+sel_ng = { artifact = "fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_k7_tir_rep_g3_ng", export = "--cublas --reuse-selected --selection-row k0_k1_k2_c1_k7_tir_rep_g3 --kv-bias inplace --guesses 3 --kv-replace inplace", historical = true }  # selection build, no CUDA graphs
+b2_dense = { artifact = "fast_dllm_v2_orin_b2_dense", export = "--cublas --reuse-selected --kv-replace concat --matmul-out fp32 --no-last-logits --cuda-graph --kv-cap 4096 --kv-attn dense" }  # E3.5: B2 with the decoder's own dense attention
+chain_fix1 = { artifact = "fast_dllm_v2_orin_chain_fix1", export = "--cublas --reuse-selected --kv-replace concat --matmul-out model --no-last-logits --cuda-graph --kv-cap 4096" }  # E3.5 chain: projections write the model dtype
+chain_fix2 = { artifact = "fast_dllm_v2_orin_chain_fix2", export = "--cublas --reuse-selected --kv-replace concat --matmul-out model --last-logits --cuda-graph --kv-cap 4096" }  # E3.5 chain: last-row logits
+chain_window = { artifact = "fast_dllm_v2_orin_chain_window", export = "--cublas --reuse-selected --kv-replace inplace --matmul-out model --last-logits --cuda-graph --kv-cap 4096" }  # E3.3/E3.5 chain: in-place window
+
+[builds.m4]
+b2 = { artifact = "fast_dllm_v2_bare_fp16_m4_k0_k2_c1_k7_tir_gen", export = "--reuse-selected --selection-row k0_k2_c1_k7_tir_gen --kv-replace concat --matmul-out fp32 --no-last-logits", historical = true }  # B2: the generic build (DLM adaptations pinned off)
+sel = { artifact = "fast_dllm_v2_bare_fp16_m4_k0_k2_c1_k7_tir_rep_g3", export = "--reuse-selected --selection-row k0_k2_c1_k7_tir_rep_g3 --kv-bias inplace --guesses 3 --kv-replace inplace", historical = true }  # selection build (Metal: no graphs)
+b2_dense = { artifact = "fast_dllm_v2_m4_b2_dense", export = "--reuse-selected --kv-replace concat --matmul-out fp32 --no-last-logits --kv-attn dense" }  # E3.5: B2 with the decoder's own dense attention
+chain_fix2 = { artifact = "fast_dllm_v2_m4_chain_fix2", export = "--reuse-selected --kv-replace concat --matmul-out fp32 --last-logits" }  # E3.5 chain: last-row logits
+chain_window = { artifact = "fast_dllm_v2_m4_chain_window", export = "--reuse-selected --kv-replace inplace --matmul-out fp32 --last-logits" }  # E3.3/E3.5 chain: in-place window
+
+# ---- baselines and named rows ------------------------------------------------------------------
+
+[configs.B0]
+backend = "hf"
+note = "HF eager (the reference implementation and loop)"
+
+[configs.B1]
+backend = "hf"
+note = "torch.compile: dynamic shapes on CUDA, automatic on MPS"
+inductor = true
+cuda = { args = "compile=dyn" }
+metal = { args = "compile=auto" }
+
+[configs.B2]
+backend = "bare"
+note = "generic TVM"
+build = "b2"
+args = "reuse_inputs=True"
+
+[configs.c0]
+backend = "bare"
+note = "the selection build at d = 0, fold off, the default graph set (mode fixed:tir)"
+ws = { build = "sel_tw", args = "reuse_inputs=True,guesses=0,graph_kinds=block" }
+orin = { build = "sel_ng", args = "reuse_inputs=True,guesses=0" }
+m4 = { build = "sel", args = "reuse_inputs=True,guesses=0" }
+
+[configs.B3]
+backend = "bare"
+note = "aggressive fixed width: d = 3, fold on where the model has one, graph set {} (rule set 2026-12-21, after the grids)"
+ws = { build = "sel_tw", args = "reuse_inputs=True,guesses=3,graph_kinds=none" }
+orin = { build = "sel_tw", args = "reuse_inputs=True,guesses=3,graph_kinds=none" }
+m4 = { build = "sel", args = "reuse_inputs=True,guesses=3" }
+
+[configs.B4]
+backend = "bare"
+note = "the frozen cost-model choice (mode cost; decision calibration-freeze)"
+ws = { build = "sel_tw", args = "reuse_inputs=True,guesses=3,graph_kinds=none" }
+orin = { build = "sel_tw", args = "reuse_inputs=True,guesses=2,graph_kinds=none" }
+m4 = { build = "sel", args = "reuse_inputs=True,guesses=1" }
+
+# ---- ablations -----------------------------------------------------------------------------
+
+[configs.B2_dense]
+backend = "bare"
+note = "E3.5: B2 with dense attention"
+build = "b2_dense"
+args = "reuse_inputs=True"
+
+[configs.chain_fix1]
+backend = "bare"
+note = "E3.5 chain step fix1"
+build = "chain_fix1"
+args = "reuse_inputs=True"
+m4 = false
+
+[configs.chain_fix2]
+backend = "bare"
+note = "E3.5 chain step fix2"
+build = "chain_fix2"
+args = "reuse_inputs=True"
+
+[configs.chain_window]
+backend = "bare"
+note = "E3.5 chain step window"
+build = "chain_window"
+args = "reuse_inputs=True"
+
+# ---- the measured configuration grid (scripts/04_calibrate.sh; oracle and regret) --------------
+# <build>:<d>:<graph set> as in the selector: tw = sel_tw (graph set chosen at run time; none = nothing
+# graphed whole), ng = sel_ng, pl = sel (m4; Nemotron d <= 1 on sel_g1). nofold: SDAR's fold off on its
+# fold build (the same functions). Historical note: the calibration-task runs of the no-fold twin cells
+# (ws: all; orin: d = 0) ran on a separate no-fold build, which is not shipped.
+
+[grid]
+ws = ["tw:0:none", "tw:0:block", "tw:1:none", "tw:1:block", "tw:2:none", "tw:2:block", "tw:3:none", "tw:3:block", "ng:3:-"]
+orin = ["ng:0:-", "tw:0:none", "tw:0:block", "tw:1:none", "ng:2:-", "tw:2:none", "tw:2:block", "tw:3:none"]
+m4 = ["pl:0:-", "pl:1:-", "pl:2:-", "pl:3:-"]

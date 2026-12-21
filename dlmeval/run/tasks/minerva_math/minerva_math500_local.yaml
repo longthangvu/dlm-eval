@@ -1,0 +1,31 @@
+# MATH-500 (HuggingFaceH4/MATH-500, the 500-problem test subset of "Let's Verify Step by Step").
+# The prompt is the minerva_math_*_local subtasks' own: 0-shot, the CoT + \boxed{} instruction
+# (utils.doc_to_text). exact_match is the subtasks' too, with the gold being the dataset's `answer`,
+# normalized (the solution's last \boxed{} gives the same on 500/500). math_verify checks the
+# response against the raw `answer` in \boxed{} (utils.process_results_500: the subtasks' version
+# fails on plain and \left answers). Plan 20261215-ws-paper-accuracy-ws, Phases 0-1.
+tag:
+  - math_word_problems_local
+task: minerva_math500_local
+dataset_path: HuggingFaceH4/MATH-500
+process_docs: !function utils.process_docs_500
+output_type: generate_until
+test_split: test
+doc_to_text: !function utils.doc_to_text
+process_results: !function utils.process_results_500
+doc_to_target: "{{answer}}"
+generation_kwargs:
+  until:
+    - "Problem:"
+  do_sample: false
+  temperature: 0
+metric_list:
+  - metric: exact_match
+    aggregation: mean
+    higher_is_better: true
+  - metric: math_verify
+    aggregation: mean
+    higher_is_better: true
+num_fewshot: 0
+metadata:
+  version: 1.0-local
