@@ -94,10 +94,10 @@ def spec(hf_config, adaptations: tuple = ()) -> BareSpec:
     kinds, notes = list(KINDS), []
     if fold:
         kinds.append(FOLD)
-        notes.append("fold: the merged commit")
+        notes.append("fold: the merged commit (2B rows, explicit block-causal bias)")
     if guesses:
         kinds += multi_kinds(KINDS[1], config.BLOCK_LENGTH, guesses)
         notes.append(f"guesses: block_m1..block_m{guesses}, a step with up to {guesses} guessed block states "
-                     "")
+                     "(segment bias)")
     return BareSpec(cfg, kinds, lambda call: route(call, fold=fold, guesses=guesses), bias=keep_mask_bias,
                     notes=tuple(notes))

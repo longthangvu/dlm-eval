@@ -197,6 +197,6 @@ def spec(hf_config, adaptations: tuple = ()) -> BareSpec:
         kinds += multi_kinds(KINDS[2], config.SMALL_BLOCK_SIZE, guesses)  # partial_m{d}
         kinds += multi_kinds(KINDS[1], config.SMALL_BLOCK_SIZE, guesses)  # block_m{d}: full + guessed windows
         notes += (f"guesses: partial_m1..{guesses} and block_m1..{guesses}, a window step (partial or full) with up "
-                  f"to {guesses} guessed windows",)
+                  f"to {guesses} guessed windows (segment bias)",)
     return BareSpec(cfg, kinds, lambda call: route(call, guesses), bias=_bias, cache=FastDLLMCacheIO(cfg.num_layers),
                     notes=notes, last_logits=("prefill",))
