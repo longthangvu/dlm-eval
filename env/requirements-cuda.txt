@@ -1,0 +1,7 @@
+# NVIDIA CUDA. Desktop: the cu128 wheel below. Jetson (JetPack 6): torch 2.10.0 from
+# https://pypi.jetson-ai-lab.io/jp6/cu126 instead, and cuda-bindings matching the JetPack CUDA major.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.10.0
+# TVM compiles CUDA source with NVRTC through cuda-bindings; match the toolkit's major version.
+# scripts/01_setup.sh installs cuda-bindings==<nvcc major>.* itself.
+nvidia-ml-py==13.615.71

@@ -1,0 +1,531 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Tue, 8 Dec 2026 16:30:02 -0500
+Subject: [PATCH] [FIX][Relax] Legalize nn.attention for grouped-query
+ attention with fp32 accumulation
+
+The generic legalization of relax.nn.attention / attention_bias reshaped K and V by the
+number of query heads, so it failed for grouped-query attention even though the op's
+type inference accepts num_heads % num_kv_heads == 0. It also computed QK^T, softmax
+and PV in the input dtype, and masked causal scores with zeros, so the row max could
+include masked entries.
+
+Rewrite _te_attention in BSNH layout without transposes:
+- query head h reads key/value head h // (num_heads // num_kv_heads);
+- scores, scale, bias, softmax and both reductions in float32 (float64 for float64
+  inputs); probabilities cast to the value dtype before PV; output cast once;
+- causal masking sets masked scores to the dtype minimum before the softmax
+  (TopLeft / BottomRight semantics unchanged);
+- the bias is broadcast by index.
+
+Add numeric tests against NumPy (MHA, GQA, TopLeft, BottomRight with a past, broadcast
+and per-head bias, float16) and regenerate the structural test's expected TIR.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ python/tvm/relax/transform/legalize_ops/nn.py |  93 +++--
+ .../relax/test_transform_legalize_ops_nn.py   | 361 ++++++++++--------
+ 2 files changed, 264 insertions(+), 190 deletions(-)
+
+diff --git a/python/tvm/relax/transform/legalize_ops/nn.py b/python/tvm/relax/transform/legalize_ops/nn.py
+index c3c9d317d3..47a8955f58 100644
+--- a/python/tvm/relax/transform/legalize_ops/nn.py
++++ b/python/tvm/relax/transform/legalize_ops/nn.py
+@@ -679,42 +679,81 @@ def _te_attention(
+     scale: tvm_tirx.ir.FloatImm,
+     causal_mask: str | None,
+ ) -> te.Tensor:
++    """Reference attention in BSNH layout.
++
++    K and V may have fewer heads than Q (grouped-query attention): query head ``h`` reads
++    key/value head ``h // (num_head // num_kv_head)``. Scores, softmax and both reductions are
++    computed in float32 (float64 for float64 inputs); the probabilities are cast to the value
++    dtype before the PV product, as fused attention kernels do.
++    """
+     batch_size, seq_len, num_head, head_dim = q.shape
+-    _, seq_len_kv, _, head_dim_v = v.shape
+-    q = topi.transpose(q, [0, 2, 1, 3])
+-    k = topi.transpose(k, [0, 2, 1, 3])
+-    v = topi.transpose(v, [0, 2, 1, 3])
+-    bs = batch_size * num_head
+-    q = topi.reshape(q, [bs, seq_len, head_dim])
+-    k = topi.reshape(k, [bs, seq_len_kv, head_dim])
+-    v = topi.reshape(v, [bs, seq_len_kv, head_dim_v])
+-    p = topi.nn.batch_matmul(q, k, oshape=[bs, seq_len, seq_len_kv])
++    _, seq_len_kv, num_head_k, _ = k.shape
++    _, _, num_head_v, head_dim_v = v.shape
++    acc = "float64" if q.dtype == "float64" else "float32"
++    group_k = num_head // num_head_k
++    group_v = num_head // num_head_v
++
++    rd = te.reduce_axis((0, head_dim), name="rd")
++    score = te.compute(
++        (batch_size, num_head, seq_len, seq_len_kv),
++        lambda b, h, i, j: te.sum(
++            q[b, i, h, rd].astype(acc) * k[b, j, h // group_k, rd].astype(acc), axis=rd
++        ),
++        name="attn_score",
++    )
+     if scale is not None:
+-        p = topi.multiply(p, scale)
++        scale_value = tirx.Cast(acc, scale)
+     else:
+-        p = topi.divide(p, tirx.sqrt(tirx.Cast(p.dtype, head_dim)))
++        scale_value = tirx.const(1.0, acc) / tirx.sqrt(tirx.Cast(acc, head_dim))
+     if bias is not None:
+-        p = topi.reshape(p, [batch_size, num_head, seq_len, seq_len_kv])
+-        p = topi.add(p, bias)
+-        p = topi.reshape(p, [bs, seq_len, seq_len_kv])
+-    if causal_mask is None:
+-        s = topi.nn.softmax(p)
++
++        def _bias_index(b, h, i, j):
++            dims = (b, h, i, j)
++            return [
++                tirx.const(0, "int64") if isinstance(e, tvm_tirx.ir.IntImm) and e.value == 1 else x
++                for e, x in zip(bias.shape, dims)
++            ]
++
++        score = te.compute(
++            score.shape,
++            lambda b, h, i, j: score[b, h, i, j] * scale_value
++            + bias[tuple(_bias_index(b, h, i, j))].astype(acc),
++            name="attn_scale_bias",
++        )
+     else:
++        score = te.compute(
++            score.shape,
++            lambda b, h, i, j: score[b, h, i, j] * scale_value,
++            name="attn_scale",
++        )
++    if causal_mask is not None:
+         if causal_mask == "TopLeft":
+-            offset = tvm_tirx.ir.IntImm("int32", 0)
++            offset = tvm_tirx.ir.IntImm("int64", 0)
+         elif causal_mask == "BottomRight":
+-            offset = tirx.abs(seq_len - seq_len_kv).astype("int32")
++            offset = tirx.abs(seq_len - seq_len_kv)
+         else:
+             raise NotImplementedError()
+-        p_masked = topi.trilu(p, k=offset, upper=False)
+-        p_masked_exp = topi.trilu(
+-            topi.exp(p_masked - topi.max(p_masked, axis=-1, keepdims=True)), k=offset, upper=False
+-        )
+-        p_masked_sum = topi.sum(p_masked_exp, axis=-1, keepdims=True)
+-        s = topi.divide(p_masked_exp, p_masked_sum)
+-    o = topi.nn.batch_matmul(s, v, transpose_b=False, oshape=[bs, seq_len, head_dim_v])
+-    o = topi.reshape(o, [batch_size, num_head, seq_len, head_dim_v])
+-    return topi.transpose(o, [0, 2, 1, 3])
++        score = te.compute(
++            score.shape,
++            lambda b, h, i, j: tirx.Select(
++                j <= i + offset, score[b, h, i, j], tirx.min_value(ty=acc)
++            ),
++            name="attn_causal",
++        )
++    prob = topi.nn.softmax(score, axis=-1)
++    if v.dtype != acc:
++        prob = topi.cast(prob, v.dtype)
++    rj = te.reduce_axis((0, seq_len_kv), name="rj")
++    out = te.compute(
++        (batch_size, seq_len, num_head, head_dim_v),
++        lambda b, i, h, e: te.sum(
++            prob[b, h, i, rj].astype(acc) * v[b, rj, h // group_v, e].astype(acc), axis=rj
++        ),
++        name="attn_out",
++    )
++    if q.dtype != acc:
++        out = topi.cast(out, q.dtype)
++    return out
+ 
+ 
+ @register_legalize("relax.nn.attention")
+diff --git a/tests/python/relax/test_transform_legalize_ops_nn.py b/tests/python/relax/test_transform_legalize_ops_nn.py
+index 53a4ce6520..b40cc8f559 100644
+--- a/tests/python/relax/test_transform_legalize_ops_nn.py
++++ b/tests/python/relax/test_transform_legalize_ops_nn.py
+@@ -16,6 +16,7 @@
+ # under the License.
+ # ruff: noqa: E501, F821, F841
+ 
++import numpy as np
+ import pytest
+ 
+ import tvm_tirx
+@@ -3665,172 +3666,133 @@ def test_attention():
+ 
+     @tvm_tirx.script.ir_module
+     class Expected:
+-        @Ts.function(private=True)
+-        def attention_bias(q: T.Tensor((T.int64(4), T.int64(16), T.int64(32), T.int64(8)), "float32"), k: T.Tensor((T.int64(4), T.int64(8), T.int64(32), T.int64(8)), "float32"), v: T.Tensor((T.int64(4), T.int64(8), T.int64(32), T.int64(16)), "float32"), bias: T.Tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), "float32"), T_transpose: T.Tensor((T.int64(4), T.int64(16), T.int64(32), T.int64(16)), "float32")):
+-            T.func_attr({"tirx.noalias": True})
+-            # with Ts.sblock("root"):
+-            T_transpose_1 = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)))
+-            T_reshape = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            T_transpose_2 = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(8), T.int64(8)))
+-            T_reshape_1 = Ts.sblock_alloc_tensor((T.int64(128), T.int64(8), T.int64(8)))
+-            T_batch_matmul_NT = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            T_multiply = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            T_reshape_2 = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)))
+-            T_add = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)))
+-            T_reshape_3 = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            trilu = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            trilu_red = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(1)))
+-            T_subtract = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            compute = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            trilu_1 = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            trilu_red_1 = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(1)))
+-            T_divide = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(8)))
+-            T_transpose_3 = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(8), T.int64(16)))
+-            T_reshape_4 = Ts.sblock_alloc_tensor((T.int64(128), T.int64(8), T.int64(16)))
+-            T_batch_matmul_NN = Ts.sblock_alloc_tensor((T.int64(128), T.int64(16), T.int64(16)))
+-            T_reshape_5 = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(16)))
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_transpose"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(q[v_ax0, v_ax2, v_ax1, v_ax3])
+-                    Ts.writes(T_transpose_1[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_transpose_1[v_ax0, v_ax1, v_ax2, v_ax3] = q[v_ax0, v_ax2, v_ax1, v_ax3]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_reshape"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(T_transpose_1[((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(16), v_ax2 % T.int64(8)])
+-                    Ts.writes(T_reshape[v_ax0, v_ax1, v_ax2])
+-                    T_reshape[v_ax0, v_ax1, v_ax2] = T_transpose_1[((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(16), v_ax2 % T.int64(8)]
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(8), T.int64(8)):
+-                with Ts.sblock("T_transpose_1"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(k[v_ax0, v_ax2, v_ax1, v_ax3])
+-                    Ts.writes(T_transpose_2[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_transpose_2[v_ax0, v_ax1, v_ax2, v_ax3] = k[v_ax0, v_ax2, v_ax1, v_ax3]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(8), T.int64(8)):
+-                with Ts.sblock("T_reshape_1"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(T_transpose_2[((v_ax2 // T.int64(8) + v_ax1) // T.int64(8) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(8) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(8), v_ax2 % T.int64(8)])
+-                    Ts.writes(T_reshape_1[v_ax0, v_ax1, v_ax2])
+-                    T_reshape_1[v_ax0, v_ax1, v_ax2] = T_transpose_2[((v_ax2 // T.int64(8) + v_ax1) // T.int64(8) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(8) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(8), v_ax2 % T.int64(8)]
+-            for b_index, i, j, k_1 in T.grid(T.int64(128), T.int64(16), T.int64(8), T.int64(8)):
+-                with Ts.sblock("T_batch_matmul_NT"):
+-                    v_b, v_i, v_j, v_k = Ts.axis.remap("SSSR", [b_index, i, j, k_1])
+-                    Ts.reads(T_reshape[v_b, v_i, v_k], T_reshape_1[v_b, v_j, v_k])
+-                    Ts.writes(T_batch_matmul_NT[v_b, v_i, v_j])
+-                    Ts.sblock_attr({"layout_free_placeholders": [T_reshape_1]})
+-                    with Ts.init():
+-                        T_batch_matmul_NT[v_b, v_i, v_j] = T.float32(0.0)
+-                    T_batch_matmul_NT[v_b, v_i, v_j] = T_batch_matmul_NT[v_b, v_i, v_j] + T_reshape[v_b, v_i, v_k] * T_reshape_1[v_b, v_j, v_k]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_multiply"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(T_batch_matmul_NT[v_ax0, v_ax1, v_ax2])
+-                    Ts.writes(T_multiply[v_ax0, v_ax1, v_ax2])
+-                    T_multiply[v_ax0, v_ax1, v_ax2] = T_batch_matmul_NT[v_ax0, v_ax1, v_ax2] * T.float32(0.10000000000000001)
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_reshape_2"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(T_multiply[(v_ax0 * T.int64(32) + (v_ax3 // T.int64(8) + v_ax2) // T.int64(16) + v_ax1) % T.int64(128), (v_ax3 // T.int64(8) + v_ax2) % T.int64(16), v_ax3 % T.int64(8)])
+-                    Ts.writes(T_reshape_2[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_reshape_2[v_ax0, v_ax1, v_ax2, v_ax3] = T_multiply[(v_ax0 * T.int64(32) + (v_ax3 // T.int64(8) + v_ax2) // T.int64(16) + v_ax1) % T.int64(128), (v_ax3 // T.int64(8) + v_ax2) % T.int64(16), v_ax3 % T.int64(8)]
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_add"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(T_reshape_2[v_ax0, v_ax1, v_ax2, v_ax3], bias[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    Ts.writes(T_add[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_add[v_ax0, v_ax1, v_ax2, v_ax3] = T_reshape_2[v_ax0, v_ax1, v_ax2, v_ax3] + bias[v_ax0, v_ax1, v_ax2, v_ax3]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_reshape_3"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(T_add[((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(16), v_ax2 % T.int64(8)])
+-                    Ts.writes(T_reshape_3[v_ax0, v_ax1, v_ax2])
+-                    T_reshape_3[v_ax0, v_ax1, v_ax2] = T_add[((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(8) + v_ax1) // T.int64(16) + v_ax0) % T.int64(32), (v_ax2 // T.int64(8) + v_ax1) % T.int64(16), v_ax2 % T.int64(8)]
+-            for i0, i1, i2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("trilu"):
+-                    v_i0, v_i1, v_i2 = Ts.axis.remap("SSS", [i0, i1, i2])
+-                    Ts.reads(T_reshape_3[v_i0, v_i1, v_i2])
+-                    Ts.writes(trilu[v_i0, v_i1, v_i2])
+-                    trilu[v_i0, v_i1, v_i2] = T.Select(v_i2 <= v_i1, T_reshape_3[v_i0, v_i1, v_i2], T.float32(0.0))
+-            for ax0, ax1, ax2, k2 in T.grid(T.int64(128), T.int64(16), T.int64(1), T.int64(8)):
+-                with Ts.sblock("trilu_red"):
+-                    v_ax0, v_ax1, v_ax2, v_k2 = Ts.axis.remap("SSSR", [ax0, ax1, ax2, k2])
+-                    Ts.reads(trilu[v_ax0, v_ax1, v_k2])
+-                    Ts.writes(trilu_red[v_ax0, v_ax1, v_ax2])
+-                    with Ts.init():
+-                        trilu_red[v_ax0, v_ax1, v_ax2] = T.float32(-340282346638528859811704183484516925440.0)
+-                    trilu_red[v_ax0, v_ax1, v_ax2] = T.max(trilu_red[v_ax0, v_ax1, v_ax2], trilu[v_ax0, v_ax1, v_k2])
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_subtract"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(trilu[v_ax0, v_ax1, v_ax2], trilu_red[v_ax0, v_ax1, T.int64(0)])
+-                    Ts.writes(T_subtract[v_ax0, v_ax1, v_ax2])
+-                    T_subtract[v_ax0, v_ax1, v_ax2] = trilu[v_ax0, v_ax1, v_ax2] - trilu_red[v_ax0, v_ax1, T.int64(0)]
+-            for i0, i1, i2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("compute"):
+-                    v_i0, v_i1, v_i2 = Ts.axis.remap("SSS", [i0, i1, i2])
+-                    Ts.reads(T_subtract[v_i0, v_i1, v_i2])
+-                    Ts.writes(compute[v_i0, v_i1, v_i2])
+-                    compute[v_i0, v_i1, v_i2] = T.exp(T_subtract[v_i0, v_i1, v_i2])
+-            for i0, i1, i2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("trilu_1"):
+-                    v_i0, v_i1, v_i2 = Ts.axis.remap("SSS", [i0, i1, i2])
+-                    Ts.reads(compute[v_i0, v_i1, v_i2])
+-                    Ts.writes(trilu_1[v_i0, v_i1, v_i2])
+-                    trilu_1[v_i0, v_i1, v_i2] = T.Select(v_i2 <= v_i1, compute[v_i0, v_i1, v_i2], T.float32(0.0))
+-            for ax0, ax1, ax2, k2 in T.grid(T.int64(128), T.int64(16), T.int64(1), T.int64(8)):
+-                with Ts.sblock("trilu_red_1"):
+-                    v_ax0, v_ax1, v_ax2, v_k2 = Ts.axis.remap("SSSR", [ax0, ax1, ax2, k2])
+-                    Ts.reads(trilu_1[v_ax0, v_ax1, v_k2])
+-                    Ts.writes(trilu_red_1[v_ax0, v_ax1, v_ax2])
+-                    with Ts.init():
+-                        trilu_red_1[v_ax0, v_ax1, v_ax2] = T.float32(0.0)
+-                    trilu_red_1[v_ax0, v_ax1, v_ax2] = trilu_red_1[v_ax0, v_ax1, v_ax2] + trilu_1[v_ax0, v_ax1, v_k2]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_divide"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(trilu_1[v_ax0, v_ax1, v_ax2], trilu_red_1[v_ax0, v_ax1, T.int64(0)])
+-                    Ts.writes(T_divide[v_ax0, v_ax1, v_ax2])
+-                    T_divide[v_ax0, v_ax1, v_ax2] = trilu_1[v_ax0, v_ax1, v_ax2] / trilu_red_1[v_ax0, v_ax1, T.int64(0)]
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(8), T.int64(16)):
+-                with Ts.sblock("T_transpose_2"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(v[v_ax0, v_ax2, v_ax1, v_ax3])
+-                    Ts.writes(T_transpose_3[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_transpose_3[v_ax0, v_ax1, v_ax2, v_ax3] = v[v_ax0, v_ax2, v_ax1, v_ax3]
+-            for ax0, ax1, ax2 in T.grid(T.int64(128), T.int64(8), T.int64(16)):
+-                with Ts.sblock("T_reshape_4"):
+-                    v_ax0, v_ax1, v_ax2 = Ts.axis.remap("SSS", [ax0, ax1, ax2])
+-                    Ts.reads(T_transpose_3[((v_ax2 // T.int64(16) + v_ax1) // T.int64(8) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(16) + v_ax1) // T.int64(8) + v_ax0) % T.int64(32), (v_ax2 // T.int64(16) + v_ax1) % T.int64(8), v_ax2 % T.int64(16)])
+-                    Ts.writes(T_reshape_4[v_ax0, v_ax1, v_ax2])
+-                    T_reshape_4[v_ax0, v_ax1, v_ax2] = T_transpose_3[((v_ax2 // T.int64(16) + v_ax1) // T.int64(8) + v_ax0) % T.int64(128) // T.int64(32), ((v_ax2 // T.int64(16) + v_ax1) // T.int64(8) + v_ax0) % T.int64(32), (v_ax2 // T.int64(16) + v_ax1) % T.int64(8), v_ax2 % T.int64(16)]
+-            for b_index, i, j, k_1 in T.grid(T.int64(128), T.int64(16), T.int64(16), T.int64(8)):
+-                with Ts.sblock("T_batch_matmul_NN"):
+-                    v_b, v_i, v_j, v_k = Ts.axis.remap("SSSR", [b_index, i, j, k_1])
+-                    Ts.reads(T_divide[v_b, v_i, v_k], T_reshape_4[v_b, v_k, v_j])
+-                    Ts.writes(T_batch_matmul_NN[v_b, v_i, v_j])
+-                    Ts.sblock_attr({"layout_free_placeholders": [T_reshape_4]})
+-                    with Ts.init():
+-                        T_batch_matmul_NN[v_b, v_i, v_j] = T.float32(0.0)
+-                    T_batch_matmul_NN[v_b, v_i, v_j] = T_batch_matmul_NN[v_b, v_i, v_j] + T_divide[v_b, v_i, v_k] * T_reshape_4[v_b, v_k, v_j]
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(32), T.int64(16), T.int64(16)):
+-                with Ts.sblock("T_reshape_5"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(T_batch_matmul_NN[(v_ax0 * T.int64(32) + (v_ax3 // T.int64(16) + v_ax2) // T.int64(16) + v_ax1) % T.int64(128), (v_ax3 // T.int64(16) + v_ax2) % T.int64(16), v_ax3 % T.int64(16)])
+-                    Ts.writes(T_reshape_5[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_reshape_5[v_ax0, v_ax1, v_ax2, v_ax3] = T_batch_matmul_NN[(v_ax0 * T.int64(32) + (v_ax3 // T.int64(16) + v_ax2) // T.int64(16) + v_ax1) % T.int64(128), (v_ax3 // T.int64(16) + v_ax2) % T.int64(16), v_ax3 % T.int64(16)]
+-            for ax0, ax1, ax2, ax3 in T.grid(T.int64(4), T.int64(16), T.int64(32), T.int64(16)):
+-                with Ts.sblock("T_transpose_3"):
+-                    v_ax0, v_ax1, v_ax2, v_ax3 = Ts.axis.remap("SSSS", [ax0, ax1, ax2, ax3])
+-                    Ts.reads(T_reshape_5[v_ax0, v_ax2, v_ax1, v_ax3])
+-                    Ts.writes(T_transpose[v_ax0, v_ax1, v_ax2, v_ax3])
+-                    T_transpose[v_ax0, v_ax1, v_ax2, v_ax3] = T_reshape_5[v_ax0, v_ax2, v_ax1, v_ax3]
+-
+         @R.function
+         def main(q: R.Tensor((4, 16, 32, 8), dtype="float32"), k: R.Tensor((4, 8, 32, 8), dtype="float32"), v: R.Tensor((4, 8, 32, 16), dtype="float32"), bias: R.Tensor((4, 32, 16, 8), dtype="float32")) -> R.Tensor((4, 16, 32, 16), dtype="float32"):
+-            cls = Expected
+-            gv = R.call_tir(cls.attention_bias, (q, k, v, bias), ty_args=[R.Tensor((4, 16, 32, 16), dtype="float32")])
++            gv = R.call_tir(Expected.attention_bias, (q, k, v, bias), ty_args=[R.Tensor((4, 16, 32, 16), dtype="float32")])
+             return gv
++
++        @Ts.function(private=True)
++        def attention_bias(q: T.Tensor((T.int64(4), T.int64(16), T.int64(32), T.int64(8)), T.float32), k: T.Tensor((T.int64(4), T.int64(8), T.int64(32), T.int64(8)), T.float32), v: T.Tensor((T.int64(4), T.int64(8), T.int64(32), T.int64(16)), T.float32), bias: T.Tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32), attn_out: T.Tensor((T.int64(4), T.int64(16), T.int64(32), T.int64(16)), T.float32)):
++            T.func_attr({"script.namespace": "s_tir", "tirx.noalias": True})
++            with Ts.sblock("root"):
++                Ts.reads()
++                Ts.writes()
++                attn_score = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32)
++                attn_scale_bias = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32)
++                attn_causal = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32)
++                T_softmax_maxelem = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16)), T.float32)
++                T_softmax_exp = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32)
++                T_softmax_expsum = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16)), T.float32)
++                T_softmax_norm = Ts.sblock_alloc_tensor((T.int64(4), T.int64(32), T.int64(16), T.int64(8)), T.float32)
++                for b in range(T.int64(0), T.int64(4)):
++                    for h in range(T.int64(0), T.int64(32)):
++                        for i in range(T.int64(0), T.int64(16)):
++                            for j in range(T.int64(0), T.int64(8)):
++                                for rd in range(T.int64(0), T.int64(8)):
++                                    with Ts.sblock("attn_score"):
++                                        v_b = Ts.axis.spatial(T.int64(4), b, dtype="int64")
++                                        v_h = Ts.axis.spatial(T.int64(32), h, dtype="int64")
++                                        v_i = Ts.axis.spatial(T.int64(16), i, dtype="int64")
++                                        v_j = Ts.axis.spatial(T.int64(8), j, dtype="int64")
++                                        v_rd = Ts.axis.reduce(T.int64(8), rd, dtype="int64")
++                                        Ts.reads(q[v_b, v_i, v_h, v_rd:v_rd + T.int64(1)], k[v_b, v_j, v_h, v_rd:v_rd + T.int64(1)])
++                                        Ts.writes(attn_score[v_b, v_h, v_i, v_j:v_j + T.int64(1)])
++                                        with Ts.init():
++                                            attn_score[v_b, v_h, v_i, v_j] = T.float32(0.0)
++                                        attn_score[v_b, v_h, v_i, v_j] = attn_score[v_b, v_h, v_i, v_j] + q[v_b, v_i, v_h, v_rd] * k[v_b, v_j, v_h, v_rd]
++                for b_1 in range(T.int64(0), T.int64(4)):
++                    for h_1 in range(T.int64(0), T.int64(32)):
++                        for i_1 in range(T.int64(0), T.int64(16)):
++                            for j_1 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("attn_scale_bias"):
++                                    v_b_1 = Ts.axis.spatial(T.int64(4), b_1, dtype="int64")
++                                    v_h_1 = Ts.axis.spatial(T.int64(32), h_1, dtype="int64")
++                                    v_i_1 = Ts.axis.spatial(T.int64(16), i_1, dtype="int64")
++                                    v_j_1 = Ts.axis.spatial(T.int64(8), j_1, dtype="int64")
++                                    Ts.reads(attn_score[v_b_1, v_h_1, v_i_1, v_j_1:v_j_1 + T.int64(1)], bias[v_b_1, v_h_1, v_i_1, v_j_1:v_j_1 + T.int64(1)])
++                                    Ts.writes(attn_scale_bias[v_b_1, v_h_1, v_i_1, v_j_1:v_j_1 + T.int64(1)])
++                                    attn_scale_bias[v_b_1, v_h_1, v_i_1, v_j_1] = attn_score[v_b_1, v_h_1, v_i_1, v_j_1] * T.float32(0.10000000000000001) + bias[v_b_1, v_h_1, v_i_1, v_j_1]
++                for b_2 in range(T.int64(0), T.int64(4)):
++                    for h_2 in range(T.int64(0), T.int64(32)):
++                        for i_2 in range(T.int64(0), T.int64(16)):
++                            for j_2 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("attn_causal"):
++                                    v_b_2 = Ts.axis.spatial(T.int64(4), b_2, dtype="int64")
++                                    v_h_2 = Ts.axis.spatial(T.int64(32), h_2, dtype="int64")
++                                    v_i_2 = Ts.axis.spatial(T.int64(16), i_2, dtype="int64")
++                                    v_j_2 = Ts.axis.spatial(T.int64(8), j_2, dtype="int64")
++                                    Ts.reads(attn_scale_bias[v_b_2, v_h_2, v_i_2, v_j_2:v_j_2 + T.int64(1)])
++                                    Ts.writes(attn_causal[v_b_2, v_h_2, v_i_2, v_j_2:v_j_2 + T.int64(1)])
++                                    attn_causal[v_b_2, v_h_2, v_i_2, v_j_2] = T.Select(v_j_2 <= v_i_2, attn_scale_bias[v_b_2, v_h_2, v_i_2, v_j_2], T.float32(-340282346638528859811704183484516925440.0))
++                for i0 in range(T.int64(0), T.int64(4)):
++                    for i1 in range(T.int64(0), T.int64(32)):
++                        for i2 in range(T.int64(0), T.int64(16)):
++                            for k_1 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("T_softmax_maxelem"):
++                                    v_i0 = Ts.axis.spatial(T.int64(4), i0, dtype="int64")
++                                    v_i1 = Ts.axis.spatial(T.int64(32), i1, dtype="int64")
++                                    v_i2 = Ts.axis.spatial(T.int64(16), i2, dtype="int64")
++                                    v_k = Ts.axis.reduce(T.int64(8), k_1, dtype="int64")
++                                    Ts.reads(attn_causal[v_i0, v_i1, v_i2, v_k:v_k + T.int64(1)])
++                                    Ts.writes(T_softmax_maxelem[v_i0, v_i1, v_i2:v_i2 + T.int64(1)])
++                                    with Ts.init():
++                                        T_softmax_maxelem[v_i0, v_i1, v_i2] = T.float32(-340282346638528859811704183484516925440.0)
++                                    T_softmax_maxelem[v_i0, v_i1, v_i2] = T.max(T_softmax_maxelem[v_i0, v_i1, v_i2], attn_causal[v_i0, v_i1, v_i2, v_k])
++                for i0_1 in range(T.int64(0), T.int64(4)):
++                    for i1_1 in range(T.int64(0), T.int64(32)):
++                        for i2_1 in range(T.int64(0), T.int64(16)):
++                            for i3 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("T_softmax_exp"):
++                                    v_i0_1 = Ts.axis.spatial(T.int64(4), i0_1, dtype="int64")
++                                    v_i1_1 = Ts.axis.spatial(T.int64(32), i1_1, dtype="int64")
++                                    v_i2_1 = Ts.axis.spatial(T.int64(16), i2_1, dtype="int64")
++                                    v_i3 = Ts.axis.spatial(T.int64(8), i3, dtype="int64")
++                                    Ts.reads(attn_causal[v_i0_1, v_i1_1, v_i2_1, v_i3:v_i3 + T.int64(1)], T_softmax_maxelem[v_i0_1, v_i1_1, v_i2_1:v_i2_1 + T.int64(1)])
++                                    Ts.writes(T_softmax_exp[v_i0_1, v_i1_1, v_i2_1, v_i3:v_i3 + T.int64(1)])
++                                    T_softmax_exp[v_i0_1, v_i1_1, v_i2_1, v_i3] = T.exp(attn_causal[v_i0_1, v_i1_1, v_i2_1, v_i3] - T_softmax_maxelem[v_i0_1, v_i1_1, v_i2_1])
++                for i0_2 in range(T.int64(0), T.int64(4)):
++                    for i1_2 in range(T.int64(0), T.int64(32)):
++                        for i2_2 in range(T.int64(0), T.int64(16)):
++                            for k_2 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("T_softmax_expsum"):
++                                    v_i0_2 = Ts.axis.spatial(T.int64(4), i0_2, dtype="int64")
++                                    v_i1_2 = Ts.axis.spatial(T.int64(32), i1_2, dtype="int64")
++                                    v_i2_2 = Ts.axis.spatial(T.int64(16), i2_2, dtype="int64")
++                                    v_k_1 = Ts.axis.reduce(T.int64(8), k_2, dtype="int64")
++                                    Ts.reads(T_softmax_exp[v_i0_2, v_i1_2, v_i2_2, v_k_1:v_k_1 + T.int64(1)])
++                                    Ts.writes(T_softmax_expsum[v_i0_2, v_i1_2, v_i2_2:v_i2_2 + T.int64(1)])
++                                    with Ts.init():
++                                        T_softmax_expsum[v_i0_2, v_i1_2, v_i2_2] = T.float32(0.0)
++                                    T_softmax_expsum[v_i0_2, v_i1_2, v_i2_2] = T_softmax_expsum[v_i0_2, v_i1_2, v_i2_2] + T_softmax_exp[v_i0_2, v_i1_2, v_i2_2, v_k_1]
++                for i0_3 in range(T.int64(0), T.int64(4)):
++                    for i1_3 in range(T.int64(0), T.int64(32)):
++                        for i2_3 in range(T.int64(0), T.int64(16)):
++                            for i3_1 in range(T.int64(0), T.int64(8)):
++                                with Ts.sblock("T_softmax_norm"):
++                                    v_i0_3 = Ts.axis.spatial(T.int64(4), i0_3, dtype="int64")
++                                    v_i1_3 = Ts.axis.spatial(T.int64(32), i1_3, dtype="int64")
++                                    v_i2_3 = Ts.axis.spatial(T.int64(16), i2_3, dtype="int64")
++                                    v_i3_1 = Ts.axis.spatial(T.int64(8), i3_1, dtype="int64")
++                                    Ts.reads(T_softmax_exp[v_i0_3, v_i1_3, v_i2_3, v_i3_1:v_i3_1 + T.int64(1)], T_softmax_expsum[v_i0_3, v_i1_3, v_i2_3:v_i2_3 + T.int64(1)])
++                                    Ts.writes(T_softmax_norm[v_i0_3, v_i1_3, v_i2_3, v_i3_1:v_i3_1 + T.int64(1)])
++                                    Ts.sblock_attr({"axis": 3})
++                                    T_softmax_norm[v_i0_3, v_i1_3, v_i2_3, v_i3_1] = T_softmax_exp[v_i0_3, v_i1_3, v_i2_3, v_i3_1] / T_softmax_expsum[v_i0_3, v_i1_3, v_i2_3]
++                for b_3 in range(T.int64(0), T.int64(4)):
++                    for i_3 in range(T.int64(0), T.int64(16)):
++                        for h_3 in range(T.int64(0), T.int64(32)):
++                            for e in range(T.int64(0), T.int64(16)):
++                                for rj in range(T.int64(0), T.int64(8)):
++                                    with Ts.sblock("attn_out"):
++                                        v_b_3 = Ts.axis.spatial(T.int64(4), b_3, dtype="int64")
++                                        v_i_3 = Ts.axis.spatial(T.int64(16), i_3, dtype="int64")
++                                        v_h_3 = Ts.axis.spatial(T.int64(32), h_3, dtype="int64")
++                                        v_e = Ts.axis.spatial(T.int64(16), e, dtype="int64")
++                                        v_rj = Ts.axis.reduce(T.int64(8), rj, dtype="int64")
++                                        Ts.reads(T_softmax_norm[v_b_3, v_h_3, v_i_3, v_rj:v_rj + T.int64(1)], v[v_b_3, v_rj, v_h_3, v_e:v_e + T.int64(1)])
++                                        Ts.writes(attn_out[v_b_3, v_i_3, v_h_3, v_e:v_e + T.int64(1)])
++                                        with Ts.init():
++                                            attn_out[v_b_3, v_i_3, v_h_3, v_e] = T.float32(0.0)
++                                        attn_out[v_b_3, v_i_3, v_h_3, v_e] = attn_out[v_b_3, v_i_3, v_h_3, v_e] + T_softmax_norm[v_b_3, v_h_3, v_i_3, v_rj] * v[v_b_3, v_rj, v_h_3, v_e]
+     # fmt: on
+     mod = LegalizeOps()(Attention)
+     tvm_tirx.ir.assert_structural_equal(mod, Expected)
+@@ -3904,6 +3866,79 @@ def test_dynamic_batch_attention():
+     LegalizeOps()(AttentionBias)
+ 
+ 
++def _attention_reference(q, k, v, bias, scale, causal_mask):
++    """NumPy attention in BSNH layout, with K/V heads shared by query-head groups."""
++    q, k, v = (x.astype("float64") for x in (q, k, v))
++    _, seq_len, num_head, head_dim = q.shape
++    seq_len_kv = k.shape[1]
++    k = np.repeat(k, num_head // k.shape[2], axis=2)
++    v = np.repeat(v, num_head // v.shape[2], axis=2)
++    score = np.einsum("bihd,bjhd->bhij", q, k) * (scale if scale else head_dim**-0.5)
++    if bias is not None:
++        score = score + bias.astype("float64")
++    if causal_mask is not None:
++        offset = 0 if causal_mask == "TopLeft" else abs(seq_len - seq_len_kv)
++        keep = np.tril(np.ones((seq_len, seq_len_kv), dtype=bool), k=offset)
++        score = np.where(keep, score, -np.inf)
++    score = np.exp(score - score.max(axis=-1, keepdims=True))
++    prob = score / score.sum(axis=-1, keepdims=True)
++    return np.einsum("bhij,bjhd->bihd", prob, v)
++
++
++@pytest.mark.parametrize(
++    "num_head, num_kv_head, seq_len, seq_len_kv, bias_shape, causal_mask, scale, dtype",
++    [
++        (4, 4, 6, 6, None, None, None, "float32"),
++        (8, 2, 5, 13, None, None, None, "float32"),  # grouped-query attention
++        (8, 2, 5, 13, None, "BottomRight", None, "float32"),  # causal with a past
++        (8, 2, 7, 7, None, "TopLeft", 0.3, "float32"),
++        (8, 1, 4, 9, (1, 1, 4, 9), None, None, "float32"),  # broadcast bias, one KV head
++        (6, 3, 4, 9, (1, 6, 4, 9), "BottomRight", None, "float32"),
++        (8, 2, 5, 13, (1, 1, 5, 13), "BottomRight", None, "float16"),
++    ],
++)
++def test_attention_numeric(
++    num_head, num_kv_head, seq_len, seq_len_kv, bias_shape, causal_mask, scale, dtype
++):
++    import tvm  # noqa: PLC0415
++    from tvm import relax  # noqa: PLC0415
++
++    head_dim, head_dim_v = 16, 8
++    rng = np.random.default_rng(0)
++    q = rng.standard_normal((1, seq_len, num_head, head_dim)).astype(dtype)
++    k = rng.standard_normal((1, seq_len_kv, num_kv_head, head_dim)).astype(dtype)
++    v = rng.standard_normal((1, seq_len_kv, num_kv_head, head_dim_v)).astype(dtype)
++    bias = None if bias_shape is None else rng.standard_normal(bias_shape).astype("float32")
++
++    bb = relax.BlockBuilder()
++    params = [
++        relax.Var(name, R.Tensor(x.shape, x.dtype))
++        for name, x in (("q", q), ("k", k), ("v", v), ("bias", bias))
++        if x is not None
++    ]
++    with bb.function("main", params):
++        scale_attr = None if scale is None else tvm_tirx.ir.FloatImm("float32", scale)
++        out = bb.emit(
++            relax.op.nn.attention(
++                *params[:3],
++                params[3] if bias is not None else None,
++                scale=scale_attr,
++                causal_mask=causal_mask,
++            )
++        )
++        bb.emit_func_output(out)
++    mod = LegalizeOps()(bb.get())
++
++    dev = tvm_tirx.cpu()
++    vm = relax.VirtualMachine(tvm.compile(mod, target="llvm"), dev)
++    args = [tvm_tirx.runtime.tensor(x, dev) for x in (q, k, v, bias) if x is not None]
++    result = vm["main"](*args).numpy()
++    assert result.dtype == dtype
++    expected = _attention_reference(q, k, v, bias, scale, causal_mask)
++    tol = 1e-5 if dtype == "float32" else 2e-3
++    np.testing.assert_allclose(result.astype("float64"), expected, rtol=tol, atol=tol)
++
++
+ def test_nll_loss():
+     # fmt: off
+     @tvm_tirx.script.ir_module

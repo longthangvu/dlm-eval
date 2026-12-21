@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Sun, 8 Nov 2026 16:11:34 -0500
+Subject: [PATCH] [FIX][Relax] Do not import Relax external modules into the
+ TIR host module
+
+relax.build passed the TIR module to the TIR compiler with the Relax
+"external_mods" attribute still attached. The TIR compiler imports every
+module in that attribute into the host module, and VMLink imports the same
+modules again under the const loader, so exporting any executable with BYOC
+partitions (e.g. cuBLAS + CUTLASS) failed in the module serializer:
+"multiple dso-exportables that cannot be merged without creating a cycle".
+Drop the attribute from the TIR module; VMLink links these modules.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ python/tvm/relax/vm_build.py | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/python/tvm/relax/vm_build.py b/python/tvm/relax/vm_build.py
+index 94ac42c3f3..59dc5a356b 100644
+--- a/python/tvm/relax/vm_build.py
++++ b/python/tvm/relax/vm_build.py
+@@ -281,6 +281,13 @@ def _filter_tir(mod: tvm_tirx.IRModule) -> tvm_tirx.IRModule | None:
+     tir_mod = {gvar: func for gvar, func in mod.functions.items() if isinstance(func, Function)}
+ 
+     if tir_mod:
+-        return IRModule(tir_mod, attrs=mod.attrs)
++        # The Relax-level external modules (BYOC results in the "external_mods" attribute) are
++        # linked by VMLink (see `_vmlink`). The TIR compiler also imports any "external_mods" it
++        # finds into the host module, so passing them through would import each one twice (under
++        # the host module and under the const loader). Exporting such an executable fails in the
++        # module serializer ("multiple dso-exportables that cannot be merged without creating a
++        # cycle"), e.g. for any model with both cuBLAS and CUTLASS partitions.
++        attrs = {k: v for k, v in (mod.attrs or {}).items() if k != "external_mods"}
++        return IRModule(tir_mod, attrs=attrs)
+     else:
+         return None

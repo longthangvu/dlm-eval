@@ -1,0 +1,203 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Wed, 9 Dec 2026 21:12:31 -0500
+Subject: [PATCH] [Relax][LLM] Tensor-core attention: stage Q through shared
+ memory, store output pairs
+
+The Q tile now goes through V's shared tile with 16-byte cp.async (in flight with K(0)) and each
+warp takes its A fragments with ldmatrix, in place of 2-byte guarded loads per element. A 2-byte
+direct output is written as one 4-byte store per lane and column pair.
+
+On sm_89: causal prefill d128 GQA 32/8 is 20% faster at 1k and 10% at 4k; decode steps are
+10-26% faster.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../frontend/nn/llm/_attention_kernels.py     | 135 +++++++++++++-----
+ 1 file changed, 101 insertions(+), 34 deletions(-)
+
+diff --git a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+index 2a507c0ce6..5e06dc492a 100644
+--- a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
++++ b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+@@ -552,6 +552,10 @@ def _attention_split_kv_mma(
+         return row * d + T.bitwise_xor(col // VEC, row % SWZ) * VEC
+ 
+     BIAS_LOADS = (BR * BC) // (WARPS * 32)
++    Q_LOADS = (BR * d) // (WARPS * 32 * VEC)
++    assert BR == BC  # the Q tile is staged in V's shared tile
++    # the output is written as pairs of adjacent columns (one 4-byte store of two 2-byte values)
++    O_PAIRS = o_dtype in _PTX
+ 
+     if True:  # keeps the kernel body's indentation
+ 
+@@ -573,6 +577,31 @@ def _attention_split_kv_mma(
+                     ty=dtype,
+                 )
+ 
++        @T.inline
++        def load_q_tile(dst, q, b_idx, kvh, packed0, tid):
++            """cp.async the Q tile of packed rows [packed0, packed0 + BR) into a K / V-shaped tile
++            (rows past qo_len clamped: their outputs are never written)."""
++            for e in T.unroll(Q_LOADS):
++                idx = e * (WARPS * 32) + tid
++                rr = idx // (d // VEC)
++                cc = (idx % (d // VEC)) * VEC
++                pr = packed0 + rr
++                T.s_tir.cp_async_raw.legacy(
++                    dst.data,
++                    _swz(rr, cc),
++                    q.data,
++                    (
++                        (b_idx * qo_len + T.min(pr // group, qo_len - 1)) * h_q
++                        + kvh * group
++                        + pr % group
++                    )
++                    * d
++                    + cc,
++                    16,
++                    elem_dtype=dtype,
++                    ty=dtype,
++                )
++
+         @T.inline
+         def stage_bias_sync(b_s, bias, b_idx, kvh, packed0, col0, tid):
+             """Stage the bias of packed rows [packed0, packed0 + BR) and columns [col0, col0 + BC)
+@@ -615,6 +644,62 @@ def _attention_split_kv_mma(
+         def no_bias(b_s, bias, b_idx, kvh, packed0, col0, tid):
+             T.evaluate(0)
+ 
++        @T.inline
++        def write_o(o_part, o, lsum, b_idx, kvh, bz, row0, g, t4):
++            """Write this warp's normalized output, one element at a time."""
++            for nt in T.unroll(ND):
++                for i in T.unroll(4):
++                    pr = row0 + g + 8 * (i // 2)
++                    L = pr // group
++                    if L < qo_len:
++                        o_part[
++                            _o_index(
++                                max_splits,
++                                bz,
++                                b_idx,
++                                L,
++                                kvh * group + pr % group,
++                                nt * 8 + 2 * t4 + i % 2,
++                            )
++                        ] = T.cast(
++                            T.if_then_else(
++                                lsum[i // 2] > T.float32(0),
++                                o[nt * 4 + i] / lsum[i // 2],
++                                T.float32(0),
++                            ),
++                            o_dtype,
++                        )
++
++        @T.inline
++        def write_o_pairs(o_part, o, lsum, b_idx, kvh, bz, row0, g, t4):
++            """As write_o for a 2-byte output [b, qo_len, h_q, d]: each lane's two adjacent columns
++            go out as one 4-byte store."""
++            o_u = T.decl_tensor(
++                o_part.data,
++                ty_args=[T.Tensor((batch_size * qo_len * h_q * (d // 2),), "uint32")],
++            )
++            ob = T.alloc_local([2], dtype)
++            ob_u = T.decl_tensor(ob.data, ty_args=[T.Tensor((1,), "uint32", scope="local")])
++            inv = T.alloc_local([2], "float32")
++            for r in T.unroll(2):
++                inv[r] = T.if_then_else(
++                    lsum[r] > T.float32(0), T.float32(1) / lsum[r], T.float32(0)
++                )
++            for r in T.unroll(2):
++                pr = row0 + g + 8 * r
++                L = pr // group
++                if L < qo_len:
++                    for nt in T.unroll(ND):
++                        for p in T.unroll(2):
++                            ob[p] = T.cast(o[nt * 4 + r * 2 + p] * inv[r], dtype)
++                        o_u[
++                            ((b_idx * qo_len + L) * h_q + kvh * group + pr % group) * (d // 2)
++                            + nt * 4
++                            + t4
++                        ] = ob_u[0]
++
++        write_out = write_o_pairs if O_PAIRS else write_o
++
+         if not has_bias:
+             load_bias = no_bias
+         elif BIAS_BYTES == 4:
+@@ -677,18 +762,6 @@ def _attention_split_kv_mma(
+             red = T.alloc_local([2], "float32")
+             sc = T.alloc_local([1], "float32")  # the scale still to apply to s (1 once applied)
+ 
+-            # Q fragments: a-register r of k-step kk holds row g + 8*(r%2),
+-            # cols 16kk + 8*(r//2) + 2t + {0,1}
+-            for kk in T.unroll(KD):
+-                for r in T.unroll(4):
+-                    for p in T.unroll(2):
+-                        pr = row0 + g + 8 * (r % 2)
+-                        L = pr // group
+-                        H = kvh * group + pr % group
+-                        col = kk * 16 + 8 * (r // 2) + 2 * t4 + p
+-                        q_f[kk * 8 + r * 2 + p] = T.if_then_else(
+-                            L < qo_len, q[b_idx, T.min(L, qo_len - 1), H, col], T.cast(0, dtype)
+-                        )
+             for i in T.unroll(ND * 4):
+                 o[i] = T.float32(0)
+             for r in T.unroll(2):
+@@ -702,10 +775,25 @@ def _attention_split_kv_mma(
+             n_it = T.ceildiv(T.max(kv_hi - kv_start, 0), BC)
+             # Pipeline (FlashAttention-2): V(j) loads during S = Q K(j)^T,
+             # K(j+1) during O += P V(j).
++            # The Q tile goes through V's shared tile (16-byte cp.async, with K(0)); each warp then
++            # takes its Q fragments with ldmatrix: a-register r of k-step kk holds row
++            # g + 8*(r%2), cols 16kk + 8*(r//2) + 2t + {0,1}. The loop's first barrier orders
++            # these reads before V(0) overwrites the tile.
++            load_q_tile(V_s, q, b_idx, kvh, q_tile * BR, tid)
+             if n_it > 0:
+                 load_tile(K_s, k, b_idx, kvh, kv_start, tid)
+                 load_bias(B_s, bias, b_idx, kvh, q_tile * BR, kv_start, tid)
+             T.ptx.cp.async_.commit_group()
++            T.ptx.cp.async_.wait_group(0)
++            T.cuda.cta_sync()
++            for kk in T.unroll(KD):
++                T.ptx["ldmatrix.sync.aligned.m8n8.x4.shared.b16"](
++                    q_u[kk * 4],
++                    q_u[kk * 4 + 1],
++                    q_u[kk * 4 + 2],
++                    q_u[kk * 4 + 3],
++                    V_s.ptr_to([_swz(warp * 16 + lane % 16, kk * 16 + 8 * (lane // 16))]),
++                )
+             for it in T.serial(n_it):
+                 c0 = kv_start + it * BC
+                 T.ptx.cp.async_.wait_group(0)
+@@ -847,28 +935,7 @@ def _attention_split_kv_mma(
+ 
+             for r in T.unroll(2):
+                 lsum[r] = T.cuda.warp_reduce(lsum[r], "sum", 4)
+-            for nt in T.unroll(ND):
+-                for i in T.unroll(4):
+-                    pr = row0 + g + 8 * (i // 2)
+-                    L = pr // group
+-                    if L < qo_len:
+-                        o_part[
+-                            _o_index(
+-                                max_splits,
+-                                bz,
+-                                b_idx,
+-                                L,
+-                                kvh * group + pr % group,
+-                                nt * 8 + 2 * t4 + i % 2,
+-                            )
+-                        ] = T.cast(
+-                            T.if_then_else(
+-                                lsum[i // 2] > T.float32(0),
+-                                o[nt * 4 + i] / lsum[i // 2],
+-                                T.float32(0),
+-                            ),
+-                            o_dtype,
+-                        )
++            write_out(o_part, o, lsum, b_idx, kvh, bz, row0, g, t4)
+             if t4 == 0:
+                 for r in T.unroll(2):
+                     pr = row0 + g + 8 * r

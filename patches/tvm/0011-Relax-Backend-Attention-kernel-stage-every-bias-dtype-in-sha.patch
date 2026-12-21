@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Wed, 9 Dec 2026 13:47:06 -0500
+Subject: [PATCH] [Relax][Backend] Attention kernel: stage every bias dtype in
+ shared memory
+
+An fp32 bias was read per element from global memory in the softmax step, which tripled
+a 4k prefill (Fast-dLLM shape: 944 us without a bias, 3231 us with one). The bias tile
+now goes through shared memory for every dtype: 16-byte chunks XOR-swizzled by row, no
+padding (an fp32 tile and the K / V tiles fill the 48 KB of static shared memory), fp32
+with 4-byte cp.async in the commit group of the next K tile. 4k block-causal bias
+prefill on sm_89: 1.32 -> 0.45x torch SDPA (Fast-dLLM), 1.30 -> 0.47x (SDAR).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../frontend/nn/llm/_attention_kernels.py     | 86 +++++++++++--------
+ 1 file changed, 49 insertions(+), 37 deletions(-)
+
+diff --git a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+index 3207837a0c..2a507c0ce6 100644
+--- a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
++++ b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+@@ -515,29 +515,23 @@ def _attention_split_kv_mma(
+             return T.if_then_else(kv_len >= qo_len, kv_len - qo_len, qo_len - kv_len)
+         return 0
+ 
+-    # 2-byte biases are staged per tile in shared memory ([BR packed rows, BC columns], rows padded
+-    # by 8 elements so the quads' fragment reads hit distinct banks) with coalesced loads; a 4-byte
+-    # bias tile would exceed 48 KB of static shared memory, so those are read from global memory.
+-    stage_bias_s = has_bias and bias_dtype in ("float16", "bfloat16")
+-    B_SHAPE = (BR, BC + 8) if stage_bias_s else (1, 1)
+-
+-    def _bias(bias, b_s, b_idx, kv_head, packed_row, local_row, col, local_col, col_end):
+-        """The bias of a score, in log2 units."""
++    # The bias is staged per tile in shared memory: [BR packed rows, BC columns], 16-byte chunks
++    # XOR-swizzled by row (no padding: an fp32 tile and the K / V tiles fill the 48 KB of static
++    # shared memory exactly). Read per element from global memory, an fp32 bias tripled the time
++    # of a 4k prefill.
++    BIAS_BYTES = 2 if bias_dtype in ("float16", "bfloat16") else 4
++    BVEC = 16 // BIAS_BYTES  # bias elements per 16-byte chunk
++    B_SHAPE = (BR * BC,) if has_bias else (1,)
++
++    def _bswz(row, col):
++        """The offset of element (row, col) of the staged bias tile."""
++        return row * BC + T.bitwise_xor(col // BVEC, row % 8) * BVEC + col % BVEC
++
++    def _bias(b_s, local_row, local_col):
++        """The staged bias of a score, in log2 units."""
+         if not has_bias:
+             return T.float32(0)
+-        if stage_bias_s:
+-            return T.cast(b_s[local_row, local_col], "float32") * LOG2E
+-        row = packed_row // group
+-        head = kv_head * group + packed_row % group
+-        idx = (
+-            0 if bias_b1 else b_idx,
+-            0 if bias_h1 else head,
+-            T.min(row, qo_len - 1),
+-            T.min(col, kv_len - 1),
+-        )
+-        return T.if_then_else(
+-            T.And(row < qo_len, col < col_end), T.cast(bias[idx], "float32") * LOG2E, T.float32(0)
+-        )
++        return T.cast(b_s[_bswz(local_row, local_col)], "float32") * LOG2E
+ 
+     TILE_LOADS = (BC * d) // (WARPS * 32 * VEC)
+     # bytes per (query row x KV column) of the bias, and per KV row of all heads' K and V
+@@ -580,7 +574,7 @@ def _attention_split_kv_mma(
+                 )
+ 
+         @T.inline
+-        def stage_bias(b_s, bias, b_idx, kvh, packed0, col0, tid):
++        def stage_bias_sync(b_s, bias, b_idx, kvh, packed0, col0, tid):
+             """Stage the bias of packed rows [packed0, packed0 + BR) and columns [col0, col0 + BC)
+             (indices clamped in range; the mask hides the clamped ones). Coalesced along columns."""
+             for e in T.unroll(BIAS_LOADS):
+@@ -588,18 +582,45 @@ def _attention_split_kv_mma(
+                 rr = idx // BC
+                 cc = idx % BC
+                 pr = packed0 + rr
+-                b_s[rr, cc] = bias[
++                b_s[_bswz(rr, cc)] = bias[
+                     0 if bias_b1 else b_idx,
+                     0 if bias_h1 else kvh * group + pr % group,
+                     T.min(pr // group, qo_len - 1),
+                     T.min(col0 + cc, kv_len - 1),
+                 ]
+ 
++        @T.inline
++        def stage_bias_async(b_s, bias, b_idx, kvh, packed0, col0, tid):
++            """As stage_bias_sync, with 4-byte cp.async (4-byte biases): in flight with the next
++            K tile, in the same commit group."""
++            for e in T.unroll(BIAS_LOADS):
++                idx = e * (WARPS * 32) + tid
++                rr = idx // BC
++                cc = idx % BC
++                pr = packed0 + rr
++                bb = 0 if bias_b1 else b_idx
++                bh = 0 if bias_h1 else kvh * group + pr % group
++                row = T.min(pr // group, qo_len - 1)
++                T.s_tir.cp_async_raw.legacy(
++                    b_s.data,
++                    _bswz(rr, cc),
++                    bias.data,
++                    ((bb * bias_h + bh) * qo_len + row) * kv_len + T.min(col0 + cc, kv_len - 1),
++                    4,
++                    elem_dtype=bias_dtype,
++                    ty=bias_dtype,
++                )
++
+         @T.inline
+         def no_bias(b_s, bias, b_idx, kvh, packed0, col0, tid):
+             T.evaluate(0)
+ 
+-        load_bias = stage_bias if stage_bias_s else no_bias
++        if not has_bias:
++            load_bias = no_bias
++        elif BIAS_BYTES == 4:
++            load_bias = stage_bias_async
++        else:
++            load_bias = stage_bias_sync
+ 
+         @T.inline
+         def body(q, k, v, bias, o_part, lse_part):
+@@ -752,15 +773,7 @@ def _attention_split_kv_mma(
+                             pr = row0 + g + 8 * (i // 2)
+                             col = c0 + nt * 8 + 2 * t4 + i % 2
+                             val = s[nt * 4 + i] * score_scale + _bias(
+-                                bias,
+-                                B_s,
+-                                b_idx,
+-                                kvh,
+-                                pr,
+-                                warp * 16 + g + 8 * (i // 2),
+-                                col,
+-                                nt * 8 + 2 * t4 + i % 2,
+-                                kv_end,
++                                B_s, warp * 16 + g + 8 * (i // 2), nt * 8 + 2 * t4 + i % 2
+                             )
+                             s[nt * 4 + i] = T.if_then_else(
+                                 _visible(pr // group, col, kv_end), val, T.float32(-float("inf"))
+@@ -787,11 +800,10 @@ def _attention_split_kv_mma(
+                 T.cuda.cta_sync()
+                 if it + 1 < n_it:
+                     load_tile(K_s, k, b_idx, kvh, c0 + BC, tid)
+-                T.ptx.cp.async_.commit_group()
+-                # the next tile's bias (this tile's reads finished before the barrier above; the
+-                # loop's first barrier publishes it)
+-                if it + 1 < n_it:
++                    # the next tile's bias (this tile's reads finished before the barrier above;
++                    # the loop's first wait and barrier publish it)
+                     load_bias(B_s, bias, b_idx, kvh, q_tile * BR, c0 + BC, tid)
++                T.ptx.cp.async_.commit_group()
+ 
+                 # O += P V
+                 for nt2 in T.unroll(ND // 2):

@@ -1,0 +1,9 @@
+# The TVM this repository is evaluated on: upstream commits plus the patches in this directory.
+# Read by scripts/01_setup.sh and tools/make_patches.sh (key=value, no spaces).
+tvm_repo=https://github.com/apache/tvm.git
+tvm_base=0054a95abf8f0358160f19834a5b8493a3ac4bce
+tirx_repo=https://github.com/apache/tvm-tirx.git
+tirx_base=336af73223991bd5586efe528bd59f888c0efc46
+# Where the patches were cut from (development branches; not needed to apply them).
+tvm_head=ea01542b9ca3d0db68213f4e21411f03b09ffb27
+tirx_head=8b2d8ed96a24cecd64b157dc6db414c200d17ebe

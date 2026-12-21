@@ -1,0 +1,447 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Fri, 27 Nov 2026 18:25:39 -0500
+Subject: [PATCH] [Relax][Frontend] Block-causal mode and offset K/V views for
+ sequence prefill
+
+Block-diffusion language models (e.g. Fast-dLLM v2, SDAR, BD3-LM) denoise one
+block of positions at a time, and their attention is bidirectional inside a
+block and causal across blocks. `_attention_sequence_prefill` gains:
+
+- `block_size > 0`: query row r (at absolute position kv_len - qo_len + r)
+  sees column c iff c < kv_len and c // block_size <= (kv_len - qo_len + r)
+  // block_size. The predicate is `_block_causal_mask`, and its online-softmax
+  update is a separate macro (`_make_block_causal_softmax_update`), as the
+  padded-left variant is. `causal` and `block_size` are mutually exclusive.
+- `kv_elem_offset=True`: `k` and `v` take a symbolic element offset, so they
+  can be views into one layer of a larger cache (`R.memory.view` with a byte
+  offset), which the packed-API check otherwise rejects.
+
+With the default arguments the generated kernel is structurally identical to
+before. A new test checks the block-causal kernel against a NumPy reference
+(GQA, single-, multi- and partial-block windows, fp16 and bf16), checks that
+views into a layered cache give bit-identical results, and checks the
+argument handling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../relax/frontend/nn/llm/_kernel_common.py   |  63 +++++
+ .../relax/frontend/nn/llm/_prefill_kernels.py |  41 ++-
+ ...nd_nn_llm_sequence_prefill_block_causal.py | 253 ++++++++++++++++++
+ 3 files changed, 352 insertions(+), 5 deletions(-)
+ create mode 100644 tests/python/relax/test_frontend_nn_llm_sequence_prefill_block_causal.py
+
+diff --git a/python/tvm/relax/frontend/nn/llm/_kernel_common.py b/python/tvm/relax/frontend/nn/llm/_kernel_common.py
+index 2c33455bd6..43f09f6d58 100644
+--- a/python/tvm/relax/frontend/nn/llm/_kernel_common.py
++++ b/python/tvm/relax/frontend/nn/llm/_kernel_common.py
+@@ -130,6 +130,17 @@ def _causal_mask(causal, row, col, kv_len, qo_len):
+         col < kv_len,
+     )
+ 
++def _block_causal_mask(block_size, row, col, kv_len, qo_len):
++    """Block-causal mask of block-diffusion LMs (e.g. Fast-dLLM v2, SDAR, BD3-LM).
++
++    The queries are the last ``qo_len`` of the ``kv_len`` positions. Query ``row`` sits at
++    ``kv_len - qo_len + row``; it sees every key of its own block and of the blocks before
++    it, i.e. ``col // block_size <= (kv_len - qo_len + row) // block_size``. Attention is
++    bidirectional inside a block and causal across blocks.
++    """
++    return tirx.And(col < kv_len, col < ((kv_len - qo_len + row) // block_size + 1) * block_size)
++
++
+ def _causal_or_sliding_cross_mask(causal, row, col, kv_len, qo_len, sliding_window_size):
+     visible_past = T.max(sliding_window_size - row - 1, 0)
+     return T.if_then_else(
+@@ -430,6 +441,58 @@ def _make_prefill_macros(tile_x, tile_y, tile_z, tile_o, bdx, num_warps, group_s
+ 
+     return init_states, compute_s_gemm, softmax_update_causal, compute_o_gemm, softmax_update_valid_length, advance_tile_batch, paged_store_output_lse, softmax_update_causal_padded_left
+ 
++
++def _make_block_causal_softmax_update(tile_x, tile_z, bdx, num_warps, group_size, block_size):
++    """The online-softmax update of ``_make_prefill_macros`` with ``_block_causal_mask``.
++
++    ``block_size`` is a compile-time constant. The macro has the same signature as
++    ``softmax_update_causal``, so a kernel can select either one; ``causal`` and
++    ``sliding_window_size`` are ignored.
++    """
++    if not isinstance(block_size, int) or block_size <= 0:
++        raise ValueError(f"block_size must be a positive int, got {block_size!r}")
++
++    @T.macro
++    def softmax_update_block_causal(
++        S_smem: T.Tensor, m_smem: T.Tensor, d_smem: T.Tensor, m_prev_smem: T.Tensor,
++        m_new: T.Tensor, m_prev: T.Tensor, d_new: T.Tensor,
++        ty: T.int32, tx: T.int32, LH_start: T.int32, L_kv_start: T.int32,
++        causal: T.int32, kv_len: T.int32, qo_len: T.int32, sliding_window_size: T.int32,
++    ):
++        for i in T.serial(T.ceildiv(tile_x, bdx * num_warps)):
++            row: T.let[T.int32] = i * bdx * num_warps + ty * bdx + tx
++            if row < tile_x:
++                with Ts.sblock("update1"):
++                    m_prev[i] = m_smem[row]
++                    m_new[i] = m_smem[row]
++                    row_: T.let[T.int32] = (LH_start + row) // group_size
++                    for j in T.serial(tile_z):
++                        if _block_causal_mask(block_size, row=row_, col=L_kv_start + j, kv_len=kv_len, qo_len=qo_len):
++                            m_new[i] = T.max(m_new[i], S_smem[row, j])
++                    d_new[i] = d_smem[row] * T.exp2(m_prev[i] - m_new[i])
++        for i in T.serial(T.ceildiv(tile_x, bdx * num_warps)):
++            row: T.let[T.int32] = i * bdx * num_warps + ty * bdx + tx
++            with Ts.sblock("update"):
++                for j in T.serial(tile_z):
++                    if row < tile_x:
++                        row_: T.let[T.int32] = (LH_start + row) // group_size
++                        if _block_causal_mask(block_size, row=row_, col=L_kv_start + j, kv_len=kv_len, qo_len=qo_len):
++                            S_smem[row, j] = T.exp2(S_smem[row, j] - m_new[i])
++                        else:
++                            S_smem[row, j] = T.exp2(-5e4 - m_new[i])
++        for i in T.serial(T.ceildiv(tile_x, bdx * num_warps)):
++            row: T.let[T.int32] = i * bdx * num_warps + ty * bdx + tx
++            if row < tile_x:
++                with Ts.sblock("update"):
++                    for j in T.serial(tile_z):
++                        d_new[i] += S_smem[row, j]
++                    m_smem[row] = m_new[i]
++                    d_smem[row] = d_new[i]
++                    m_prev_smem[row] = m_prev[i]
++        T.gpu_storage_sync("shared")
++
++    return softmax_update_block_causal
++
+ def _get_prefill_shared_memory_usage(
+     tile_x, tile_z, d, dtype, *, d_v=None, merged_kv=False
+ ):
+diff --git a/python/tvm/relax/frontend/nn/llm/_prefill_kernels.py b/python/tvm/relax/frontend/nn/llm/_prefill_kernels.py
+index b43ab109cf..57a33f7a6e 100644
+--- a/python/tvm/relax/frontend/nn/llm/_prefill_kernels.py
++++ b/python/tvm/relax/frontend/nn/llm/_prefill_kernels.py
+@@ -46,6 +46,7 @@ from ._kernel_common import (
+     _get_prefill_kernel_config,
+     _get_seq_offset,
+     _length_info_buffer,
++    _make_block_causal_softmax_update,
+     _make_prefill_macros,
+     _rope,
+     _schedule_prefill_kernel,
+@@ -378,18 +379,48 @@ def _attention_prefill(
+     )
+     return sch.mod["main"].with_attr("tirx.is_scheduled", True)
+ 
+-def _attention_sequence_prefill(h_kv, h_q, d, dtype, target: Target, causal=0, sm_scale=1.0):
++def _attention_sequence_prefill(
++    h_kv, h_q, d, dtype, target: Target, causal=0, sm_scale=1.0, block_size=0, kv_elem_offset=False,
++):
++    """Tiled sequence prefill: ``q`` attends to ``k`` / ``v`` of the same batch row.
++
++    The queries are the last ``qo_len`` of the ``kv_len`` positions.
++
++    * ``causal=1``: causal attention (``col <= kv_len - qo_len + row``).
++    * ``block_size > 0``: block-causal attention, as in block-diffusion LMs.
++      Positions are grouped into blocks of ``block_size``. A query sees its own block in
++      full and every earlier block. Mutually exclusive with ``causal``.
++    * ``kv_elem_offset=True``: ``k`` and ``v`` take a symbolic element offset. They can then
++      be views into a larger buffer, such as one layer of a ``[L, 1, cap, h_kv, d]`` cache
++      (``R.memory.view`` with a byte offset). The offset must be a multiple of the vector
++      width of the loads; whole layers of a cache always are.
++
++    With the defaults the kernel is unchanged.
++    """
++    if block_size and causal:
++        raise ValueError("causal and block_size are mutually exclusive")
+     _, LOAD_VEC, group_size, bdx, num_warps, tile_x, tile_y, tile_z = _get_prefill_kernel_config(h_kv, h_q, d, dtype, target)
+-    init_states, compute_s_gemm, softmax_update_causal, compute_o_gemm, *_ = _make_prefill_macros(tile_x, tile_y, tile_z, tile_y, bdx, num_warps, group_size)
++    init_states, compute_s_gemm, softmax_update, compute_o_gemm, *_ = _make_prefill_macros(tile_x, tile_y, tile_z, tile_y, bdx, num_warps, group_size)
++    if block_size:
++        softmax_update = _make_block_causal_softmax_update(tile_x, tile_z, bdx, num_warps, group_size, block_size)
+ 
+     batch_size = T.dynamic("batch_size", "int32")
+     qo_len = T.dynamic("qo_len", "int32")
+     kv_len = T.dynamic("kv_len", "int32")
++    k_elem_offset = T.dynamic("k_elem_offset", "int64")
++    v_elem_offset = T.dynamic("v_elem_offset", "int64")
++
++    def _kv_buffer(elem_offset):
++        shape = (batch_size, kv_len, h_kv, d)
++        if not kv_elem_offset:
++            return T.Tensor(shape, dtype)
++        return T.Tensor(shape, dtype, layout=T.TileLayout(T.S[shape] + elem_offset))
++
+     @Ts.function
+     def batch_sequence_prefill_kv(  # pylint: disable=too-many-branches
+         q: T.Tensor((batch_size, qo_len, h_q, d), dtype), # [total_len, h_q, d]
+-        k: T.Tensor((batch_size, kv_len, h_kv, d), dtype), # [total_len, h_kv, d]
+-        v: T.Tensor((batch_size, kv_len, h_kv, d), dtype), # [total_len, h_kv, d]
++        k: _kv_buffer(k_elem_offset), # [total_len, h_kv, d]
++        v: _kv_buffer(v_elem_offset), # [total_len, h_kv, d]
+         output: T.Tensor((batch_size, qo_len, h_q, d), dtype), # [total_len, h_q, d]
+         lse: T.Tensor((batch_size, qo_len, h_q), dtype) # [total_len, h_q]
+     ):
+@@ -463,7 +494,7 @@ def _attention_sequence_prefill(h_kv, h_q, d, dtype, target: Target, causal=0, s
+                                 T.gpu_storage_sync("shared")
+ 
+                                 compute_s_gemm(Q_smem, K_smem, S_local, S_smem, sm_scale)
+-                                softmax_update_causal(S_smem, m_smem, d_smem, m_prev_smem, m_new, m_prev, d_new, ty, tx, LH_start, L_kv_start, causal, kv_len, qo_len, 0)
++                                softmax_update(S_smem, m_smem, d_smem, m_prev_smem, m_new, m_prev, d_new, ty, tx, LH_start, L_kv_start, causal, kv_len, qo_len, 0)
+                                 compute_o_gemm(S_smem, V_smem, O_local, m_prev_smem, m_smem)
+ 
+                             # Store O from smem to gmem
+diff --git a/tests/python/relax/test_frontend_nn_llm_sequence_prefill_block_causal.py b/tests/python/relax/test_frontend_nn_llm_sequence_prefill_block_causal.py
+new file mode 100644
+index 0000000000..3e16a720c7
+--- /dev/null
++++ b/tests/python/relax/test_frontend_nn_llm_sequence_prefill_block_causal.py
+@@ -0,0 +1,253 @@
++# Licensed to the Apache Software Foundation (ASF) under one
++# or more contributor license agreements.  See the NOTICE file
++# distributed with this work for additional information
++# regarding copyright ownership.  The ASF licenses this file
++# to you under the Apache License, Version 2.0 (the
++# "License"); you may not use this file except in compliance
++# with the License.  You may obtain a copy of the License at
++#
++#   http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing,
++# software distributed under the License is distributed on an
++# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++# KIND, either express or implied.  See the License for the
++# specific language governing permissions and limitations
++# under the License.
++"""Correctness tests for the block-causal mode of ``_attention_sequence_prefill``.
++
++Block-diffusion language models (e.g. Fast-dLLM v2, SDAR, BD3-LM) denoise one block of
++positions at a time. A position attends to every position of its own block and of the
++earlier blocks: bidirectional within a block, causal across blocks. With ``block_size > 0``
++the kernel applies that mask. The queries are the last ``qo_len`` of the ``kv_len``
++positions, so a query's absolute position is ``kv_len - qo_len + row``.
++
++Covered:
++
++* single-block, multi-block and partial-block query windows, with and without a prefix;
++* grouped-query attention;
++* ``kv_elem_offset=True``: K/V passed as views at a layer offset into a larger
++  ``[L, 1, cap, h_kv, d]`` cache, bit-identical to contiguous K/V;
++* the argument checks.
++"""
++
++import functools
++import math
++
++import numpy as np
++import pytest
++
++import tvm_ffi
++import tvm_tirx
++import tvm_tirx.testing
++from tvm.relax.frontend.nn.llm.kv_cache import _attention_sequence_prefill
++from tvm.testing import device_enabled
++from tvm_tirx.testing import env
++
++try:
++    import ml_dtypes
++except ImportError:  # pragma: no cover
++    ml_dtypes = None
++
++
++def _np_dtype(dtype):
++    if dtype == "bfloat16":
++        return ml_dtypes.bfloat16
++    return {"float16": np.float16, "float32": np.float32}[dtype]
++
++
++def _reference(q, k, v, block_size, sm_scale):
++    """float32 block-causal attention with GQA. q: [b, qo, h_q, d]; k, v: [b, kv, h_kv, d]."""
++    _, qo_len, h_q, _ = q.shape
++    _, kv_len, h_kv, _ = k.shape
++    group = h_q // h_kv
++    pos = kv_len - qo_len + np.arange(qo_len)
++    limit = np.minimum((pos // block_size + 1) * block_size, kv_len)
++    allowed = np.arange(kv_len)[None, :] < limit[:, None]  # [qo, kv]
++    q32, k32, v32 = (x.astype(np.float32) for x in (q, k, v))
++    out = np.zeros(q.shape, dtype=np.float32)
++    for h in range(h_q):
++        s = np.einsum("bqd,bkd->bqk", q32[:, :, h], k32[:, :, h // group]) * sm_scale
++        s = np.where(allowed[None], s, -np.inf)
++        p = np.exp(s - s.max(axis=-1, keepdims=True))
++        p /= p.sum(axis=-1, keepdims=True)
++        out[:, :, h] = np.einsum("bqk,bkd->bqd", p, v32[:, :, h // group])
++    return out
++
++
++@functools.cache
++def _build(target, h_kv, h_q, d, dtype, block_size, kv_elem_offset=False):
++    sm_scale = 1.0 / math.sqrt(d)
++    target = tvm_tirx.target.Target(target)
++    func = _attention_sequence_prefill(
++        h_kv,
++        h_q,
++        d,
++        dtype,
++        target,
++        sm_scale=sm_scale,
++        block_size=block_size,
++        kv_elem_offset=kv_elem_offset,
++    )
++    return tvm_tirx.tirx.compile(func, target=target).mod, sm_scale
++
++
++def _inputs(rng, batch, qo_len, kv_len, h_q, h_kv, d, dtype):
++    nd = _np_dtype(dtype)
++    q = (rng.standard_normal((batch, qo_len, h_q, d)) * 0.5).astype(nd)
++    k = (rng.standard_normal((batch, kv_len, h_kv, d)) * 0.5).astype(nd)
++    v = (rng.standard_normal((batch, kv_len, h_kv, d)) * 0.5).astype(nd)
++    return q, k, v
++
++
++def _tensor(x, dev):
++    return tvm_tirx.runtime.tensor(x, device=dev)
++
++
++def _run(mod, dev, q, k_nd, v_nd, dtype):
++    nd = _np_dtype(dtype)
++    batch, qo_len, h_q, d = q.shape
++    out = _tensor(np.zeros((batch, qo_len, h_q, d), dtype=nd), dev)
++    lse = _tensor(np.zeros((batch, qo_len, h_q), dtype=nd), dev)
++    mod.main(_tensor(q, dev), k_nd, v_nd, out, lse)
++    return out.numpy().astype(np.float32)
++
++
++# (h_q, h_kv, d): Fast-dLLM v2 (Qwen2.5-1.5B), and an SDAR-like GQA layout
++_HEADS = [(12, 2, 128), (16, 8, 128)]
++# (prefix, qo_len, kv_len); kv_len None means prefix + qo_len
++_WINDOWS = [
++    (0, 32, None),  # first block, no prefix
++    (32, 8, 64),  # Fast-dLLM v2 partial forward: 8 rows of the last block; kv = prefix + block
++    (64, 32, None),  # one block after a prefix
++    (0, 96, None),  # three blocks from scratch (chunked prefill)
++    (608, 128, None),  # a multi-block chunk after a long prefix
++    (600, 4, None),  # kv ends inside a block of 32
++]
++
++
++def _targets():
++    return [
++        pytest.param("cuda", marks=pytest.mark.gpu),
++        pytest.param("metal", marks=pytest.mark.gpu),
++    ]
++
++
++def _dtypes(target):
++    if target == "cuda" and ml_dtypes is not None:
++        return ["float16", "bfloat16"]
++    return ["float16"]
++
++
++@pytest.mark.gpu
++@pytest.mark.skipif(not env.has_gpu(), reason="need gpu")
++@pytest.mark.parametrize("target", _targets())
++@pytest.mark.parametrize("heads", _HEADS, ids=lambda h: f"hq{h[0]}_hkv{h[1]}_d{h[2]}")
++@pytest.mark.parametrize("block_size", [4, 32])
++def test_block_causal_matches_reference(target, heads, block_size):
++    if not device_enabled(target):
++        pytest.skip(f"{target} not enabled")
++    dev = tvm_tirx.device_from_target(target)
++    h_q, h_kv, d = heads
++    rng = np.random.default_rng(block_size + h_q)
++
++    def check():
++        for dtype in _dtypes(target):
++            mod, sm_scale = _build(target, h_kv, h_q, d, dtype, block_size)
++            for prefix, qo_len, kv_len in _WINDOWS:
++                kv_len = kv_len or prefix + qo_len
++                q, k, v = _inputs(rng, 2, qo_len, kv_len, h_q, h_kv, d, dtype)
++                got = _run(mod, dev, q, _tensor(k, dev), _tensor(v, dev), dtype)
++                want = _reference(q, k, v, block_size, sm_scale)
++                tol = 1e-2 if dtype == "float16" else 3e-2
++                np.testing.assert_allclose(
++                    got,
++                    want,
++                    rtol=tol,
++                    atol=tol,
++                    err_msg=f"{dtype} prefix={prefix} qo={qo_len} kv={kv_len}",
++                )
++
++    tvm_tirx.testing.run_with_gpu_lock(check)
++
++
++@pytest.mark.gpu
++@pytest.mark.skipif(not env.has_gpu(), reason="need gpu")
++@pytest.mark.parametrize("target", _targets())
++def test_block_causal_full_block_equals_bidirectional(target):
++    """One block covering every position makes the mask a no-op: same as the plain kernel."""
++    if not device_enabled(target):
++        pytest.skip(f"{target} not enabled")
++    dev = tvm_tirx.device_from_target(target)
++    h_q, h_kv, d = _HEADS[0]
++    block, _ = _build(target, h_kv, h_q, d, "float16", 32)
++    plain, _ = _build(target, h_kv, h_q, d, "float16", 0)
++    q, k, v = _inputs(np.random.default_rng(0), 1, 32, 32, h_q, h_kv, d, "float16")
++
++    def check():
++        kn, vn = _tensor(k, dev), _tensor(v, dev)
++        np.testing.assert_array_equal(
++            _run(block, dev, q, kn, vn, "float16"), _run(plain, dev, q, kn, vn, "float16")
++        )
++
++    tvm_tirx.testing.run_with_gpu_lock(check)
++
++
++@pytest.mark.gpu
++@pytest.mark.skipif(not env.has_gpu(), reason="need gpu")
++@pytest.mark.parametrize("target", _targets())
++@pytest.mark.parametrize("prefix,qo_len,kv_len", [(32, 8, 64), (64, 32, 96), (608, 128, 736)])
++def test_kv_views_into_a_layered_cache(target, prefix, qo_len, kv_len):
++    """K/V as views of one layer of a [L, 1, cap, h_kv, d] cache match contiguous K/V exactly."""
++    if not device_enabled(target):
++        pytest.skip(f"{target} not enabled")
++    dev = tvm_tirx.device_from_target(target)
++    h_q, h_kv, d = _HEADS[0]
++    layers, cap, layer, dtype = 3, kv_len + 64, 1, "float16"
++    viewed, _ = _build(target, h_kv, h_q, d, dtype, 32, kv_elem_offset=True)
++    plain, _ = _build(target, h_kv, h_q, d, dtype, 32)
++    rng = np.random.default_rng(prefix)
++    q, _, _ = _inputs(rng, 1, qo_len, kv_len, h_q, h_kv, d, dtype)
++    k_cache = (rng.standard_normal((layers, 1, cap, h_kv, d)) * 0.5).astype(np.float16)
++    v_cache = (rng.standard_normal((layers, 1, cap, h_kv, d)) * 0.5).astype(np.float16)
++    offset = layer * cap * h_kv * d * 2  # bytes
++
++    def check():
++        kc, vc = _tensor(k_cache, dev), _tensor(v_cache, dev)
++        shape = (1, kv_len, h_kv, d)
++        k_view = kc._create_view(shape, relative_byte_offset=offset)
++        v_view = vc._create_view(shape, relative_byte_offset=offset)
++        got = _run(viewed, dev, q, k_view, v_view, dtype)
++        k = np.ascontiguousarray(k_cache[layer, :, :kv_len])
++        v = np.ascontiguousarray(v_cache[layer, :, :kv_len])
++        want = _run(plain, dev, q, _tensor(k, dev), _tensor(v, dev), dtype)
++        np.testing.assert_array_equal(got, want)
++
++    tvm_tirx.testing.run_with_gpu_lock(check)
++
++
++def _kernel(**kwargs):
++    target = tvm_tirx.target.Target({"kind": "cuda", "arch": "sm_80"})
++    return _attention_sequence_prefill(2, 12, 128, "float16", target, **kwargs)
++
++
++def test_argument_checks():
++    with pytest.raises(ValueError, match="mutually exclusive"):
++        _kernel(causal=1, block_size=32)
++    with pytest.raises(ValueError, match="positive int"):
++        _kernel(block_size=-4)
++
++
++def test_defaults_keep_the_plain_kernel():
++    """block_size=0, kv_elem_offset=False is the plain kernel; the new options change it."""
++    for causal in (0, 1):
++        base = _kernel(causal=causal)
++        same = _kernel(causal=causal, block_size=0, kv_elem_offset=False)
++        tvm_tirx.ir.assert_structural_equal(base, same)
++        assert "k_elem_offset" not in base.script()
++    assert not tvm_ffi.structural_equal(_kernel(block_size=32), _kernel())
++    assert "k_elem_offset" in _kernel(kv_elem_offset=True).script()
++
++
++if __name__ == "__main__":
++    tvm_tirx.testing.main()

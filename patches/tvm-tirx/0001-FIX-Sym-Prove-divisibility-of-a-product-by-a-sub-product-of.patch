@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Sun, 8 Nov 2026 16:11:34 -0500
+Subject: [PATCH] [FIX][Sym] Prove divisibility of a product by a sub-product
+ of its factors
+
+IterMapRewriter::CanProveDivisible could not show that e.g.
+(n * 128 + 4096) * 128 is divisible by (n * 128 + 4096): the generic
+floormod proof does not see through non-constant sum factors. This arises
+when a buffer with a symbolic extent such as (n + 32) rows is fused and
+split again (attention over a KV cache slice of prefix_len + 32 rows),
+and failed IterMapSimplify with a hard check in SplitFloorDivConst.
+
+Flatten both sides into a constant coefficient and non-constant factors;
+the lhs is divisible when the rhs coefficient divides the lhs one and every
+rhs factor equals a distinct lhs factor.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/sym/iter_affine_map.cc | 43 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+diff --git a/src/sym/iter_affine_map.cc b/src/sym/iter_affine_map.cc
+index 61b5a21dd..9f93830e1 100644
+--- a/src/sym/iter_affine_map.cc
++++ b/src/sym/iter_affine_map.cc
+@@ -2288,6 +2288,19 @@ class IterMapToExprNormalizer : public tvm::ExprMutator {
+   AnalyzerObj* analyzer_;
+ };
+ 
++// Flatten a product tree into its constant coefficient and its non-constant factors.
++static void FlattenMulFactors(const PrimExpr& expr, ffi::BigInt* coeff,
++                              std::vector<PrimExpr>* factors) {
++  if (const auto* mul = expr.as<prim::MulObj>()) {
++    FlattenMulFactors(mul->a, coeff, factors);
++    FlattenMulFactors(mul->b, coeff, factors);
++  } else if (const auto* imm = expr.as<IntImmObj>()) {
++    *coeff *= imm->value;
++  } else {
++    factors->push_back(expr);
++  }
++}
++
+ bool IterMapRewriter::CanProveDivisible(const PrimExpr& lhs, const PrimExpr& rhs) {
+   const auto* clhs = lhs.as<IntImmObj>();
+   const auto* crhs = rhs.as<IntImmObj>();
+@@ -2297,6 +2310,36 @@ bool IterMapRewriter::CanProveDivisible(const PrimExpr& lhs, const PrimExpr& rhs
+     return clhs->value % crhs->value == 0;
+   }
+ 
++  // A product is divisible by any sub-product of its factors: c1 * f1 * ... * fn is divisible by
++  // c2 * g1 * ... * gm when c2 divides c1 and every g_j equals a distinct f_i. The generic
++  // floormod proof below cannot show this when the factors are non-constant sums, e.g.
++  // (n * 128 + 4096) * 128 divisible by (n * 128 + 4096), which arises when a buffer with a
++  // symbolic extent such as (n + 32) rows is fused and split again.
++  {
++    ffi::BigInt lhs_coeff(1), rhs_coeff(1);
++    std::vector<PrimExpr> lhs_factors, rhs_factors;
++    FlattenMulFactors(lhs, &lhs_coeff, &lhs_factors);
++    FlattenMulFactors(rhs, &rhs_coeff, &rhs_factors);
++    if (rhs_coeff != 0 && lhs_coeff % rhs_coeff == 0 && !rhs_factors.empty()) {
++      std::vector<bool> used(lhs_factors.size(), false);
++      bool all_matched = true;
++      for (const PrimExpr& g : rhs_factors) {
++        bool matched = false;
++        for (size_t i = 0; i < lhs_factors.size(); ++i) {
++          if (!used[i] && analyzer_->CanProveEqual(lhs_factors[i], g)) {
++            used[i] = matched = true;
++            break;
++          }
++        }
++        if (!matched) {
++          all_matched = false;
++          break;
++        }
++      }
++      if (all_matched) return true;
++    }
++  }
++
+   auto normalizer = ffi::make_object<IterMapToExprNormalizer>(analyzer_);
+   PrimExpr dividend = normalizer->Mutate(lhs).ValueOrUnchanged(lhs);
+   PrimExpr divisor = normalizer->Mutate(rhs).ValueOrUnchanged(rhs);

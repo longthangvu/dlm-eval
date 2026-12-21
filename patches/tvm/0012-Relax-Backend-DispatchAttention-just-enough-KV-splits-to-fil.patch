@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Wed, 9 Dec 2026 16:52:52 -0500
+Subject: [PATCH] [Relax][Backend] DispatchAttention: just enough KV splits to
+ fill min_ctas blocks
+
+The split-KV path always used max_splits (16) splits when the query rows filled fewer than
+min_ctas thread blocks. On GPUs with few SMs (Jetson Orin NX: 8) a 64-row step then ran 8 waves
+of small blocks, about twice the time of a 32-row step. The split count is now
+ceil(min_ctas / row blocks), at least 2 and at most max_splits; min_ctas is meant to be a few
+times the SM count (the target schema has no SM count, so callers pass it).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tvm/relax/backend/dispatch_attention.py   | 16 +++++++----
+ .../relax/test_backend_dispatch_attention.py  | 27 +++++++++++++++++++
+ 2 files changed, 38 insertions(+), 5 deletions(-)
+
+diff --git a/python/tvm/relax/backend/dispatch_attention.py b/python/tvm/relax/backend/dispatch_attention.py
+index ab0888a1bc..45a07ac576 100644
+--- a/python/tvm/relax/backend/dispatch_attention.py
++++ b/python/tvm/relax/backend/dispatch_attention.py
+@@ -24,8 +24,8 @@ whose head counts and head dim are static into ``call_tir``s of the kernels in
+ ``tvm.relax.frontend.nn.llm._attention_kernels``:
+ 
+ * few query rows (``qo_len`` static, and its packed query rows fill fewer than ``min_ctas``
+-  thread blocks at batch 1): the split-KV kernel, with the KV length split across thread blocks,
+-  then a merge of the partial results;
++  thread blocks at batch 1): the split-KV kernel, with the KV length split across thread blocks
++  (just enough splits to reach ``min_ctas`` blocks), then a merge of the partial results;
+ * otherwise (prefill, symbolic ``qo_len``): the same tiled kernel with one split, writing the
+   output directly.
+ 
+@@ -119,9 +119,13 @@ class AttentionDispatcher(BackendDispatcher):
+         else:
+             config = ak.attention_kernel_config(h_kv, h_q, d, dtype, target)
+             row_tile, kv_tile = config["tile_x"], config["tile_z"]
+-        # split the KV length when the query rows alone (batch 1) fill too few thread blocks
++        # split the KV length when the query rows alone (batch 1) fill too few thread blocks, into
++        # just enough splits to fill min_ctas blocks: each split adds a block's fixed cost and its
++        # partial output, which dominate on GPUs with few SMs
+         ctas = None if rows is None else -(-rows * group // row_tile) * h_kv
+-        splits = self.max_splits if ctas is not None and ctas < self.min_ctas else 1
++        splits = 1
++        if ctas is not None and ctas < self.min_ctas:
++            splits = max(2, min(self.max_splits, -(-self.min_ctas // ctas)))
+         kernel_args = dict(
+             causal=causal,
+             bias_shape=None if bias_key is None else bias_key[:2],
+@@ -208,7 +212,9 @@ class DispatchAttention:
+     min_chunk : int
+         The fewest KV columns per split; shorter KV lengths use fewer splits.
+     min_ctas : int
+-        Calls whose query rows fill fewer thread blocks than this (at batch 1) split the KV length.
++        Calls whose query rows fill fewer thread blocks than this (at batch 1) split the KV length,
++        into just enough splits to fill this many blocks (at most ``max_splits``). A few times the
++        GPU's SM count; the default suits GPUs with about 30-60 SMs.
+     """
+ 
+     def __init__(self, max_splits: int = 16, min_chunk: int = 256, min_ctas: int = 128):
+diff --git a/tests/python/relax/test_backend_dispatch_attention.py b/tests/python/relax/test_backend_dispatch_attention.py
+index 4e98155d31..e0d9bab42c 100644
+--- a/tests/python/relax/test_backend_dispatch_attention.py
++++ b/tests/python/relax/test_backend_dispatch_attention.py
+@@ -124,6 +124,33 @@ def test_many_static_rows_one_kernel():
+     assert _kernel_names(mod) == ["attention_split_kv_mma"]
+ 
+ 
++def _num_splits(mod):
++    """The leading dim of the split kernel's partial output; None when the call is not split."""
++    if "attention_merge_splits" not in _kernel_names(mod):
++        return None
++    for block in mod["main"].body.blocks:
++        for binding in block.bindings:
++            value = binding.value
++            if isinstance(value, relax.Call) and "split_kv" in str(value.args[0]):
++                return int(value.ty.fields[0].shape[0])
++    return None
++
++
++@pytest.mark.parametrize(
++    "min_ctas, splits",
++    # 64 rows x group 4 / 64-row tiles x 8 KV heads = 32 blocks: ceil(min_ctas / 32) splits, at
++    # least 2 and at most max_splits (16); none at or past min_ctas
++    [(None, 4), (40, 2), (64, 2), (240, 8), (4096, 16), (32, None)],
++)
++def test_split_count_fills_min_ctas(min_ctas, splits):
++    """The KV length is split into just enough splits to fill ``min_ctas`` thread blocks."""
++    mod = _attention_module(32, 8, 128, 64, None, None, "bfloat16", "float32")
++    kwargs = {} if min_ctas is None else {"min_ctas": min_ctas}
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention(**kwargs)(mod)
++    assert _num_splits(mod) == splits
++
++
+ def test_fp32_uses_scalar_kernel():
+     mod = _attention_module(8, 2, 64, 3, None, None, "float32", "float32")
+     with _cuda_target():

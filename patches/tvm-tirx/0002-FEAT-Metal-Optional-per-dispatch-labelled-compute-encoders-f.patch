@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Sat, 5 Dec 2026 19:33:01 -0500
+Subject: [PATCH] [FEAT][Metal] Optional per-dispatch labelled compute encoders
+ for profiling
+
+TVM_METAL_PROFILE_DISPATCH=1 (read at stream creation) ends the pending
+compute encoder before every dispatch and labels the new one with the
+kernel name, so Instruments' Metal System Trace reports one GPU interval
+per kernel instead of one per batched command buffer. Off by default;
+batching is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backend/metal/runtime/metal_common.h | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/backend/metal/runtime/metal_common.h b/src/backend/metal/runtime/metal_common.h
+index e9111ebb0..98edf8c4a 100644
+--- a/src/backend/metal/runtime/metal_common.h
++++ b/src/backend/metal/runtime/metal_common.h
+@@ -36,6 +36,7 @@
+ #include <tvm/runtime/device_api.h>
+ #include <tvm/runtime/memory_scope.h>
+ 
++#include <cstdlib>
+ #include <memory>
+ #include <mutex>
+ #include <string>
+@@ -109,6 +110,8 @@ class AutoReleasePoolWrapper {
+  * Compute dispatches are batched into a single command buffer via
+  * GetPendingComputeEncoder(). Blit operations (copies) are interleaved
+  * on the same command buffer via GetBlitEncoderOnPendingBuffer().
++ * With TVM_METAL_PROFILE_DISPATCH=1 each dispatch gets its own compute
++ * encoder, labelled with the kernel name, for per-kernel GPU profiling.
+  * The command buffer is committed when FlushCommandBuffer() is called.
+  *
+  * Must call FlushCommandBuffer() before:
+@@ -119,7 +122,11 @@ class AutoReleasePoolWrapper {
+  */
+ class Stream {
+  public:
+-  explicit Stream(id<MTLDevice> device) { queue_ = [device newCommandQueue]; }
++  explicit Stream(id<MTLDevice> device) {
++    queue_ = [device newCommandQueue];
++    const char* flag = std::getenv("TVM_METAL_PROFILE_DISPATCH");
++    profile_dispatch_ = flag != nullptr && flag[0] != '\0' && std::string(flag) != "0";
++  }
+   // Stream is only destroyed during MetalWorkspace teardown (process exit
+   // or ReinitializeDefaultStreams), so no GPU work is in flight. We flush
+   // to commit any pending CB but do not wait for completion.
+@@ -162,9 +169,17 @@ class Stream {
+    * - Stream sync (StreamSync)
+    */
+   id<MTLComputeCommandEncoder> GetPendingComputeEncoder(const std::string& kernel_name = "") {
++    if (profile_dispatch_) {
++      // One encoder per dispatch, labelled with the kernel name, so GPU profilers (Instruments'
++      // Metal System Trace) report per-kernel intervals instead of one interval per batch.
++      EndPendingComputeEncoder();
++    }
+     if (pending_compute_encoder_ == nil) {
+       id<MTLCommandBuffer> cb = GetOrCreatePendingCommandBuffer();
+       pending_compute_encoder_ = [[cb computeCommandEncoder] retain];
++      if (profile_dispatch_ && !kernel_name.empty()) {
++        pending_compute_encoder_.label = [NSString stringWithUTF8String:kernel_name.c_str()];
++      }
+     }
+     if (!kernel_name.empty()) {
+       last_dispatched_kernel_ = kernel_name;
+@@ -285,6 +300,9 @@ class Stream {
+   id<MTLCommandBuffer> pending_command_buffer_ = nil;
+   // Active compute encoder on the pending command buffer (nil when paused/blit)
+   id<MTLComputeCommandEncoder> pending_compute_encoder_ = nil;
++  // TVM_METAL_PROFILE_DISPATCH set (and not "0") when the stream was created: one labelled
++  // compute encoder per dispatch. Off by default; it adds an encoder per kernel launch.
++  bool profile_dispatch_{false};
+   // Last dispatched kernel name (for error diagnostics)
+   std::string last_dispatched_kernel_;
+   // Check if error happened in one previous run

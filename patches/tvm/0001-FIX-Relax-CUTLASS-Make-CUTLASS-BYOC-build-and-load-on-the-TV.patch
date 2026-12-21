@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Sun, 8 Nov 2026 16:11:34 -0500
+Subject: [PATCH] [FIX][Relax][CUTLASS] Make CUTLASS BYOC build and load on the
+ TVM FFI
+
+- codegen_c: export each function as the safe-call symbol __tvm_ffi_<name>
+  that the library module looks up, unpacking tensor arguments through
+  AnyView::try_cast (non-tensor inputs such as shapes become nullptr).
+- cutlass codegen: include tvm/ffi/container/tensor.h, which holds
+  TypeTraits<DLTensor*>; without it the generated wrapper did not compile.
+- build.py: record argument / return dtypes as strings. TensorType.dtype is a
+  PrimType that compares equal to the dtype string but hashes differently,
+  so every dtype_map lookup in gen_tensor_op raised KeyError('T.float32').
+- gemm_operation: the batched GEMM template looked up the CUDA stream through
+  ${A_arg}, which that template never defines; use ${lhs_arg}.
+- gen_tensor_op: compute the default attention scale from int(head_dim) so a
+  symbolic or IntImm head_dim both work.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ python/tvm/contrib/cutlass/build.py           |  6 ++++--
+ python/tvm/contrib/cutlass/gemm_operation.py  |  2 +-
+ python/tvm/contrib/cutlass/gen_tensor_op.py   |  2 +-
+ .../backend/contrib/codegen_c/codegen_c.h     | 19 ++++++++++++-------
+ src/relax/backend/contrib/cutlass/codegen.cc  |  2 ++
+ 5 files changed, 20 insertions(+), 11 deletions(-)
+
+diff --git a/python/tvm/contrib/cutlass/build.py b/python/tvm/contrib/cutlass/build.py
+index 3fd469e458..681c1b19cb 100644
+--- a/python/tvm/contrib/cutlass/build.py
++++ b/python/tvm/contrib/cutlass/build.py
+@@ -384,7 +384,9 @@ def _extract_relax_function_signature(f):
+         ty = arg.ty
+         if isinstance(ty, relax.TensorType):
+             signature[f"arg{i}_shape"] = get_const_tuple(ty.shape)
+-            signature[f"arg{i}_dtype"] = ty.dtype
++            # `ty.dtype` is a PrimType: it compares equal to the dtype string but does not hash
++            # like it, so dict lookups keyed by dtype strings (e.g. gen_tensor_op.dtype_map) fail.
++            signature[f"arg{i}_dtype"] = str(ty.dtype)
+         elif isinstance(ty, relax.ShapeType):
+             signature[f"arg{i}_shape"] = get_const_tuple(ty.values)
+         else:
+@@ -395,7 +397,7 @@ def _extract_relax_function_signature(f):
+         signature["ret_shape"] = get_const_tuple(ret_ty.shape)
+     else:
+         signature["ret_shape"] = None
+-    signature["ret_dtype"] = ret_ty.dtype
++    signature["ret_dtype"] = str(ret_ty.dtype)
+ 
+     return signature
+ 
+diff --git a/python/tvm/contrib/cutlass/gemm_operation.py b/python/tvm/contrib/cutlass/gemm_operation.py
+index 372f269436..164856e51d 100644
+--- a/python/tvm/contrib/cutlass/gemm_operation.py
++++ b/python/tvm/contrib/cutlass/gemm_operation.py
+@@ -347,7 +347,7 @@ def instantiate_gemm_template(attrs):
+   status = gemm_op.initialize(arguments, workspace.get());
+   TVM_FFI_ICHECK(status == cutlass::Status::kSuccess);
+ 
+-  cudaStream_t stream = static_cast<cudaStream_t>(TVMFFIEnvGetStream(kDLCUDA, ${A_arg}->device.device_id));
++  cudaStream_t stream = static_cast<cudaStream_t>(TVMFFIEnvGetStream(kDLCUDA, ${lhs_arg}->device.device_id));
+ 
+   status = gemm_op(stream);
+   TVM_FFI_ICHECK(status == cutlass::Status::kSuccess);
+diff --git a/python/tvm/contrib/cutlass/gen_tensor_op.py b/python/tvm/contrib/cutlass/gen_tensor_op.py
+index d167ce31a1..111c0d7e12 100644
+--- a/python/tvm/contrib/cutlass/gen_tensor_op.py
++++ b/python/tvm/contrib/cutlass/gen_tensor_op.py
+@@ -756,7 +756,7 @@ def instantiate_template(func_name, annotations, func_args):
+         attrs["head_dim_value"] = h_v = annotations["head_dim_value"]
+         attrs["kMaxK"] = max(int(attrs["head_dim"]), int(attrs["head_dim_value"]))
+         attrs["scale"] = (
+-            float(1 / math.sqrt(h.value)) if annotations["scale"] is None else annotations["scale"]
++            float(1 / math.sqrt(int(h))) if annotations["scale"] is None else annotations["scale"]
+         )
+ 
+         if is_var_len:
+diff --git a/src/relax/backend/contrib/codegen_c/codegen_c.h b/src/relax/backend/contrib/codegen_c/codegen_c.h
+index 5796b3b128..34832c05f2 100644
+--- a/src/relax/backend/contrib/codegen_c/codegen_c.h
++++ b/src/relax/backend/contrib/codegen_c/codegen_c.h
+@@ -80,13 +80,16 @@ class CodegenCBase {
+    * \brief Creates a runtime function header
+    */
+   void PrintRuntimeFunctionHeader(std::string func_name) {
++    // Export the function as the TVM FFI safe-call symbol `__tvm_ffi_<name>`: the library module
++    // looks functions up by that prefixed name and calls them with the C ABI
++    // (void* self, const TVMFFIAny* args, int32_t num_args, TVMFFIAny* result).
+     code_stream_ << "#ifdef __cplusplus\n";
+     code_stream_ << "extern \"C\" {\n";
+     code_stream_ << "#endif\n";
+-    code_stream_ << "TVM_FFI_DLL_EXPORT int32_t ";
+-    code_stream_ << func_name << "(";
+-    code_stream_ << "tvm::ffi::PackedArgs args, ";
+-    code_stream_ << "tvm::ffi::AnyView* out_value) {\n";
++    code_stream_ << "TVM_FFI_DLL_EXPORT int __tvm_ffi_" << func_name << "(";
++    code_stream_ << "void* self, const TVMFFIAny* raw_args, int32_t num_args, TVMFFIAny* result) {\n";
++    code_stream_ << "  TVM_FFI_SAFE_CALL_BEGIN();\n";
++    code_stream_ << "  const tvm::ffi::AnyView* args = reinterpret_cast<const tvm::ffi::AnyView*>(raw_args);\n";
+   }
+ 
+   /*!
+@@ -95,7 +98,9 @@ class CodegenCBase {
+   void PrintArgToData(int idx) {
+     PrintIndents();
+     code_stream_ << "DLTensor* arg" << idx << " = ";
+-    code_stream_ << "(DLTensor*)(args[" << idx << "].cast<DLTensor*>());\n";
++    // Inputs can also be non-tensor values (e.g. a ffi::Shape carrying symbolic shapes); the
++    // generated kernels read shapes from the tensor descriptors, so those become nullptr.
++    code_stream_ << "args[" << idx << "].try_cast<DLTensor*>().value_or(nullptr);\n";
+   }
+ 
+   /*!
+@@ -104,7 +109,7 @@ class CodegenCBase {
+   void PrintRetToData(int idx) {
+     PrintIndents();
+     code_stream_ << "DLTensor* ret" << idx << " = ";
+-    code_stream_ << "(DLTensor*)(args[" << idx << "].cast<DLTensor*>());\n";
++    code_stream_ << "args[" << idx << "].cast<DLTensor*>();\n";
+   }
+ 
+   /*!
+@@ -205,7 +210,7 @@ class CodegenCBase {
+     }
+     code_stream_ << "ret" << arg_types.size() + outs.size() - 1 << ");\n";
+     PrintIndents();
+-    code_stream_ << "return 0;\n";
++    code_stream_ << "TVM_FFI_SAFE_CALL_END();\n";
+     ExitScope();
+     code_stream_ << "}\n";
+     code_stream_ << "#ifdef __cplusplus\n";
+diff --git a/src/relax/backend/contrib/cutlass/codegen.cc b/src/relax/backend/contrib/cutlass/codegen.cc
+index 4dd29b411e..05d40047f3 100644
+--- a/src/relax/backend/contrib/cutlass/codegen.cc
++++ b/src/relax/backend/contrib/cutlass/codegen.cc
+@@ -64,6 +64,8 @@ ffi::Module Finalize(const std::string& code, const ffi::Array<ffi::String>& fun
+ 
+   std::ostringstream default_headers;
+   default_headers << "#include <tvm/ffi/function.h>\n";
++  // TypeTraits<DLTensor*>, used by the generated wrappers to unpack tensor arguments.
++  default_headers << "#include <tvm/ffi/container/tensor.h>\n";
+   default_headers << "#include <dlpack/dlpack.h>\n";
+   default_headers << "#include <cuda_fp16.h>\n";
+   default_headers << "#include <cutlass/cutlass.h>\n";

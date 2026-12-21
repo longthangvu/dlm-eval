@@ -1,0 +1,908 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Wed, 9 Dec 2026 11:41:12 -0500
+Subject: [PATCH] [Relax][Backend] Run DispatchAttention in the default CUDA
+ pipeline; tests
+
+- DispatchAttention joins the CUDA backend's library dispatch passes (DispatchSampling,
+  DispatchSortScan): relax.nn.attention(_bias) runs the split-KV / tiled kernels instead of
+  the legalized computation that materializes the scores
+- kernels drop their own global_symbol (several configurations in one module collided);
+  the GlobalVars are named attention_split_kv[_mma] / attention_merge_splits
+- tests/python/relax/test_backend_dispatch_attention.py: the rewrite, the default pipeline,
+  numerics on CUDA (scalar and tensor-core kernels, split and direct modes, masks, GQA,
+  fp32 and 2-byte biases, splits with no KV rows)
+- lint (ruff check / format)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ python/tvm/relax/backend/cuda/pipeline.py     |   1 +
+ .../tvm/relax/backend/dispatch_attention.py   |  51 +++-
+ .../frontend/nn/llm/_attention_kernels.py     | 269 ++++++++++++-----
+ .../relax/test_backend_dispatch_attention.py  | 270 ++++++++++++++++++
+ 4 files changed, 514 insertions(+), 77 deletions(-)
+ create mode 100644 tests/python/relax/test_backend_dispatch_attention.py
+
+diff --git a/python/tvm/relax/backend/cuda/pipeline.py b/python/tvm/relax/backend/cuda/pipeline.py
+index 3ef90cef99..06d10df73d 100644
+--- a/python/tvm/relax/backend/cuda/pipeline.py
++++ b/python/tvm/relax/backend/cuda/pipeline.py
+@@ -26,6 +26,7 @@ def library_dispatch_passes(target: tvm_tirx.target.Target):  # pylint: disable=
+     return [
+         relax.backend.DispatchSampling(),
+         relax.backend.DispatchSortScan(),
++        relax.backend.DispatchAttention(),
+     ]
+ 
+ 
+diff --git a/python/tvm/relax/backend/dispatch_attention.py b/python/tvm/relax/backend/dispatch_attention.py
+index 1cf97ff930..3c261a7d53 100644
+--- a/python/tvm/relax/backend/dispatch_attention.py
++++ b/python/tvm/relax/backend/dispatch_attention.py
+@@ -18,8 +18,9 @@
+ """Dispatch ``relax.nn.attention`` / ``attention_bias`` to tiled GPU attention kernels.
+ 
+ Without this pass the ops are legalized to a reference TE computation that materializes the
+-``qo_len x kv_len`` scores. On GPU targets this pass rewrites each call whose head counts and
+-head dim are static into ``call_tir``s of the kernels in
++``qo_len x kv_len`` scores. The default CUDA pipeline runs this pass among its library dispatch
++passes; other GPU backends can add it to theirs. On GPU targets this pass rewrites each call
++whose head counts and head dim are static into ``call_tir``s of the kernels in
+ ``tvm.relax.frontend.nn.llm._attention_kernels``:
+ 
+ * few query rows (``qo_len`` static, and its packed query rows fill fewer than ``min_ctas``
+@@ -35,7 +36,6 @@ non-GPU targets, symbolic head counts) are left for legalization.
+ import tvm_tirx
+ from tvm import relax
+ from tvm.relax import expr_functor
+-from tvm_tirx import tirx
+ from tvm_tirx.ir import Op
+ from tvm_tirx.ir.module import IRModule
+ from tvm_tirx.ir.transform import PassContext, module_pass
+@@ -60,9 +60,13 @@ class AttentionDispatcher(BackendDispatcher):
+         self.min_ctas = min_ctas
+         self._funcs = {}
+ 
+-    def _gvar(self, key, make):
++    def _gvar(self, key, make, name=None):
+         if key not in self._funcs:
+-            self._funcs[key] = self.builder_.add_func(make(), key[0])
++            # the kernel's own global_symbol would repeat across configurations: the GlobalVar
++            # (unique per configuration) names it once AttachGlobalSymbol runs
++            self._funcs[key] = self.builder_.add_func(
++                make().without_attr("global_symbol"), name or key[0]
++            )
+         return self._funcs[key]
+ 
+     def visit_call_(self, call: relax.Call) -> relax.Expr:
+@@ -86,8 +90,10 @@ class AttentionDispatcher(BackendDispatcher):
+         b, qo_len, h_q, d = q_shape.values
+         kv_len = k_shape.values[1]
+         h_q, d = _static(h_q), _static(d)
+-        h_kv, d_k, h_v, d_v = (_static(x) for x in (k_shape.values[2], k_shape.values[3],
+-                                                     v_shape.values[2], v_shape.values[3]))
++        h_kv, d_k, h_v, d_v = (
++            _static(x)
++            for x in (k_shape.values[2], k_shape.values[3], v_shape.values[2], v_shape.values[3])
++        )
+         if None in (h_q, d, h_kv, h_v, d_v) or h_kv != h_v or d != d_k or d != d_v or h_q % h_kv:
+             return call
+         bias_key = None
+@@ -98,7 +104,9 @@ class AttentionDispatcher(BackendDispatcher):
+                 return call
+             bias_key = (bb == 1, bh == 1, str(bias_dtype))
+ 
+-        from tvm.relax.frontend.nn.llm import _attention_kernels as ak  # pylint: disable=import-outside-toplevel
++        from tvm.relax.frontend.nn.llm import (
++            _attention_kernels as ak,  # pylint: disable=import-outside-toplevel
++        )
+ 
+         causal = call.attrs.causal_mask
+         scale = call.attrs.scale
+@@ -118,7 +126,9 @@ class AttentionDispatcher(BackendDispatcher):
+             causal=causal,
+             bias_shape=None if bias_key is None else bias_key[:2],
+             bias_dtype="float32" if bias_key is None else bias_key[2],
+-            sm_scale=sm_scale, max_splits=splits, min_chunk=self.min_chunk,
++            sm_scale=sm_scale,
++            max_splits=splits,
++            min_chunk=self.min_chunk,
+         )
+ 
+         def make_kernel():
+@@ -127,9 +137,23 @@ class AttentionDispatcher(BackendDispatcher):
+                 return ak._attention_split_kv_mma(h_kv, h_q, d, dtype, **kernel_args)
+             return ak._attention_split_kv(h_kv, h_q, d, dtype, target, **kernel_args)
+ 
+-        key = ("attention_split_kv" if splits > 1 else "attention_tiled", use_mma,
+-               h_kv, h_q, d, dtype, causal, bias_key, sm_scale, splits, self.min_chunk, str(target))
+-        gv = self._gvar(key, make_kernel)
++        key = (
++            "attention_split_kv" if splits > 1 else "attention_tiled",
++            use_mma,
++            h_kv,
++            h_q,
++            d,
++            dtype,
++            causal,
++            bias_key,
++            sm_scale,
++            splits,
++            self.min_chunk,
++            str(target),
++        )
++        gv = self._gvar(
++            key, make_kernel, "attention_split_kv_mma" if use_mma else "attention_split_kv"
++        )
+         o_dtype = dtype if splits == 1 else "float32"
+         args = [q, k, v] + ([bias] if bias is not None else [])
+         parts = self.builder_.emit(
+@@ -140,7 +164,8 @@ class AttentionDispatcher(BackendDispatcher):
+                     relax.TupleType(
+                         [
+                             relax.TensorType(
+-                                [b, qo_len, h_q, d] if splits == 1 else [splits, b, qo_len, h_q, d], o_dtype
++                                [b, qo_len, h_q, d] if splits == 1 else [splits, b, qo_len, h_q, d],
++                                o_dtype,
+                             ),
+                             relax.TensorType([splits, b, qo_len, h_q], "float32"),
+                         ]
+diff --git a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+index 17617e8542..da7a181a77 100644
+--- a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
++++ b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+@@ -145,21 +145,32 @@ def _attention_split_kv(
+         batch_tiles: T.let[T.int32] = T.ceildiv(qo_len * group_size, tile_x)
+         n_splits: T.let[T.int32] = num_splits_expr(kv_len, max_splits, min_chunk)
+         chunk: T.let[T.int32] = T.ceildiv(T.ceildiv(kv_len, n_splits), tile_z) * tile_z
+-        for lbx in T.parallel(batch_size * batch_tiles, annotations={"thread_binding": "blockIdx.x"}):
++        for lbx in T.parallel(
++            batch_size * batch_tiles, annotations={"thread_binding": "blockIdx.x"}
++        ):
+             for lby in T.parallel(h_kv, annotations={"thread_binding": "blockIdx.y"}):
+                 for lbz in T.parallel(n_splits, annotations={"thread_binding": "blockIdx.z"}):
+                     for lty in T.parallel(num_warps, annotations={"thread_binding": "threadIdx.y"}):
+                         for ltx in T.parallel(bdx, annotations={"thread_binding": "threadIdx.x"}):
+                             with Ts.sblock("attn"):
+-                                vbx, by, bz, ty, tx = Ts.axis.remap("SSSSS", [lbx, lby, lbz, lty, ltx])
++                                vbx, by, bz, ty, tx = Ts.axis.remap(
++                                    "SSSSS", [lbx, lby, lbz, lty, ltx]
++                                )
+                                 Ts.reads()
+                                 Ts.writes()
+                                 Q_smem, K_smem, V_smem, O_local = _alloc_mha_qkvo_buffers(
+                                     tile_x, tile_z, d, d, dtype
+                                 )
+-                                S_smem, S_local, m_smem, m_prev_smem, d_smem, m_new, m_prev, d_new = (
+-                                    _alloc_softmax_state_buffers(tile_x, tile_z, bdx, num_warps)
+-                                )
++                                (
++                                    S_smem,
++                                    S_local,
++                                    m_smem,
++                                    m_prev_smem,
++                                    d_smem,
++                                    m_new,
++                                    m_prev,
++                                    d_new,
++                                ) = _alloc_softmax_state_buffers(tile_x, tile_z, bdx, num_warps)
+                                 b_idx: T.let[T.int32] = vbx // batch_tiles
+                                 LH_start: T.let[T.int32] = (vbx % batch_tiles) * tile_x
+                                 kv_start: T.let[T.int32] = bz * chunk
+@@ -184,7 +195,9 @@ def _attention_split_kv(
+                                         Ts.reads()
+                                         Ts.writes()
+                                         cur_L: T.let[T.int32] = (LH_start + i) // group_size
+-                                        cur_H: T.let[T.int32] = by * group_size + (LH_start + i) % group_size
++                                        cur_H: T.let[T.int32] = (
++                                            by * group_size + (LH_start + i) % group_size
++                                        )
+                                         if cur_L < qo_len:
+                                             Q_smem[i, j] = q[b_idx, cur_L, cur_H, j]
+                                         else:
+@@ -233,7 +246,12 @@ def _attention_split_kv(
+                                         with Ts.sblock("S_store"):
+                                             i, j = Ts.axis.remap("SS", [li, lj])
+                                             S_smem[i, j] = S_local[i, j] + _bias_term(
+-                                                bias, b_idx, by, LH_start + i, L_kv_start + j, kv_end
++                                                bias,
++                                                b_idx,
++                                                by,
++                                                LH_start + i,
++                                                L_kv_start + j,
++                                                kv_end,
+                                             )
+                                     T.gpu_storage_sync("shared")
+ 
+@@ -244,19 +262,27 @@ def _attention_split_kv(
+                                             with Ts.sblock("update1"):
+                                                 m_prev[i] = m_smem[row]
+                                                 m_new[i] = m_smem[row]
+-                                                row_: T.let[T.int32] = (LH_start + row) // group_size
++                                                row_: T.let[T.int32] = (
++                                                    LH_start + row
++                                                ) // group_size
+                                                 for j in T.serial(tile_z):
+                                                     if _visible(row_, L_kv_start + j, kv_end):
+                                                         m_new[i] = T.max(m_new[i], S_smem[row, j])
+-                                                d_new[i] = d_smem[row] * T.exp2(m_prev[i] - m_new[i])
++                                                d_new[i] = d_smem[row] * T.exp2(
++                                                    m_prev[i] - m_new[i]
++                                                )
+                                     for i in T.serial(T.ceildiv(tile_x, bdx * num_warps)):
+                                         row: T.let[T.int32] = i * bdx * num_warps + ty * bdx + tx
+                                         with Ts.sblock("update"):
+                                             for j in T.serial(tile_z):
+                                                 if row < tile_x:
+-                                                    row_: T.let[T.int32] = (LH_start + row) // group_size
++                                                    row_: T.let[T.int32] = (
++                                                        LH_start + row
++                                                    ) // group_size
+                                                     if _visible(row_, L_kv_start + j, kv_end):
+-                                                        S_smem[row, j] = T.exp2(S_smem[row, j] - m_new[i])
++                                                        S_smem[row, j] = T.exp2(
++                                                            S_smem[row, j] - m_new[i]
++                                                        )
+                                                     else:
+                                                         S_smem[row, j] = T.float32(0)
+                                     for i in T.serial(T.ceildiv(tile_x, bdx * num_warps)):
+@@ -276,23 +302,35 @@ def _attention_split_kv(
+                                             with Ts.sblock("O_gemm"):
+                                                 i, j, kk = Ts.axis.remap("SSR", [li, lj, lk])
+                                                 with Ts.init():
+-                                                    O_local[i, j] *= T.exp2(m_prev_smem[i] - m_smem[i])
+-                                                O_local[i, j] += S_smem[i, kk] * T.cast(V_smem[kk, j], ty="float32")
++                                                    O_local[i, j] *= T.exp2(
++                                                        m_prev_smem[i] - m_smem[i]
++                                                    )
++                                                O_local[i, j] += S_smem[i, kk] * T.cast(
++                                                    V_smem[kk, j], ty="float32"
++                                                )
+ 
+                                 for li, lj in T.grid(tile_x, tile_y):
+                                     with Ts.sblock("O_store"):
+                                         i, j = Ts.axis.remap("SS", [li, lj])
+                                         cur_L: T.let[T.int32] = (LH_start + i) // group_size
+-                                        cur_H: T.let[T.int32] = by * group_size + (LH_start + i) % group_size
++                                        cur_H: T.let[T.int32] = (
++                                            by * group_size + (LH_start + i) % group_size
++                                        )
+                                         if cur_L < qo_len:
+-                                            o_part[_o_index(max_splits, bz, b_idx, cur_L, cur_H, j)] = T.cast(O_local[i, j] / d_smem[i], o_dtype)
++                                            o_part[
++                                                _o_index(max_splits, bz, b_idx, cur_L, cur_H, j)
++                                            ] = T.cast(O_local[i, j] / d_smem[i], o_dtype)
+                                 for li in T.grid(tile_x):
+                                     with Ts.sblock("lse_store"):
+                                         i = Ts.axis.remap("S", [li])
+                                         cur_L: T.let[T.int32] = (LH_start + i) // group_size
+-                                        cur_H: T.let[T.int32] = by * group_size + (LH_start + i) % group_size
++                                        cur_H: T.let[T.int32] = (
++                                            by * group_size + (LH_start + i) % group_size
++                                        )
+                                         if cur_L < qo_len:
+-                                            lse_part[bz, b_idx, cur_L, cur_H] = m_smem[i] + T.log2(d_smem[i])
++                                            lse_part[bz, b_idx, cur_L, cur_H] = m_smem[i] + T.log2(
++                                                d_smem[i]
++                                            )
+ 
+     if has_bias:
+ 
+@@ -322,12 +360,15 @@ def _attention_split_kv(
+             body(q, k, v, None, o_part, lse_part)
+ 
+     sch = tvm.s_tir.Schedule(attention_split_kv)
+-    sch = _schedule_prefill_kernel(sch, LOAD_VEC, bdx, num_warps, tile_x, tile_y, tile_z, False, False)
++    sch = _schedule_prefill_kernel(
++        sch, LOAD_VEC, bdx, num_warps, tile_x, tile_y, tile_z, False, False
++    )
+     return sch.mod["main"].with_attr("tirx.is_scheduled", True)
+ 
+ 
+-def _attention_merge_splits(h_q: int, d: int, dtype: str, target: Target, *, max_splits: int, min_chunk: int,
+-                            tile_z: int):
++def _attention_merge_splits(
++    h_q: int, d: int, dtype: str, target: Target, *, max_splits: int, min_chunk: int, tile_z: int
++):
+     """Fold ``o_part`` / ``lse_part`` (from ``_attention_split_kv``) into ``output``."""
+     min_chunk = max(min_chunk, tile_z)
+     batch_size = T.dynamic("batch_size", "int32")
+@@ -345,7 +386,9 @@ def _attention_merge_splits(h_q: int, d: int, dtype: str, target: Target, *, max
+     ):
+         T.func_attr({"tirx.noalias": True, "tirx.is_scheduled": True})
+         n_splits: T.let[T.int32] = num_splits_expr(T.cast(kv_len, "int32"), max_splits, min_chunk)
+-        for lbx in T.parallel(batch_size * qo_len * h_q, annotations={"thread_binding": "blockIdx.x"}):
++        for lbx in T.parallel(
++            batch_size * qo_len * h_q, annotations={"thread_binding": "blockIdx.x"}
++        ):
+             for ltx in T.parallel(d // vec, annotations={"thread_binding": "threadIdx.x"}):
+                 with Ts.sblock("merge"):
+                     bx, tx = Ts.axis.remap("SS", [lbx, ltx])
+@@ -355,31 +398,36 @@ def _attention_merge_splits(h_q: int, d: int, dtype: str, target: Target, *, max
+                     s = Ts.sblock_alloc_tensor((1,), "float32", scope="local")
+                     acc = Ts.sblock_alloc_tensor((vec,), "float32", scope="local")
+                     b: T.let[T.int32] = bx // (qo_len * h_q)
+-                    l: T.let[T.int32] = bx % (qo_len * h_q) // h_q
++                    row: T.let[T.int32] = bx % (qo_len * h_q) // h_q
+                     h: T.let[T.int32] = bx % h_q
+                     m[0] = T.float32(-3.0e38)
+                     for sp in T.serial(n_splits):
+-                        m[0] = T.max(m[0], lse_part[sp, b, l, h])
++                        m[0] = T.max(m[0], lse_part[sp, b, row, h])
+                     s[0] = T.float32(0)
+                     for e in T.serial(vec):
+                         acc[e] = T.float32(0)
+                     for sp in T.serial(n_splits):
+-                        w: T.let[T.float32] = T.exp2(lse_part[sp, b, l, h] - m[0])
++                        w: T.let[T.float32] = T.exp2(lse_part[sp, b, row, h] - m[0])
+                         s[0] += w
+                         for e in T.serial(vec):
+-                            acc[e] += w * o_part[sp, b, l, h, tx * vec + e]
++                            acc[e] += w * o_part[sp, b, row, h, tx * vec + e]
+                     for e in T.serial(vec):
+-                        output[b, l, h, tx * vec + e] = T.cast(acc[e] / s[0], dtype)
++                        output[b, row, h, tx * vec + e] = T.cast(acc[e] / s[0], dtype)
+ 
+     return attention_merge_splits
+ 
+ 
+ def attention_kernel_config(h_kv: int, h_q: int, d: int, dtype: str, target: Target) -> dict:
+-    """The tile sizes the split-KV kernel will use (for the dispatcher's workspace and split count)."""
++    """The tile sizes of the split-KV kernel (for the dispatcher's workspace and split count)."""
+     _, _, group_size, bdx, num_warps, tile_x, tile_y, tile_z = _get_prefill_kernel_config(
+         h_kv, h_q, d, dtype, target
+     )
+-    return {"group_size": group_size, "tile_x": tile_x, "tile_z": tile_z, "threads": bdx * num_warps}
++    return {
++        "group_size": group_size,
++        "tile_x": tile_x,
++        "tile_z": tile_z,
++        "threads": bdx * num_warps,
++    }
+ 
+ 
+ # -- tensor-core kernel (CUDA sm_80+, fp16 / bf16) ------------------------------------------------
+@@ -421,7 +469,9 @@ def _attention_split_kv_mma(
+     if causal not in CAUSAL_MODES:
+         raise ValueError(f"unsupported causal mode {causal!r}")
+     if dtype not in _PTX or d % 32 != 0 or h_q % h_kv != 0:
+-        raise ValueError(f"unsupported attention config: dtype {dtype}, d {d}, h_q {h_q}, h_kv {h_kv}")
++        raise ValueError(
++            f"unsupported attention config: dtype {dtype}, d {d}, h_q {h_q}, h_kv {h_kv}"
++        )
+     if sm_scale is None:
+         sm_scale = d**-0.5
+     group = h_q // h_kv
+@@ -478,9 +528,15 @@ def _attention_split_kv_mma(
+             return T.cast(b_s[local_row, local_col], "float32") * LOG2E
+         row = packed_row // group
+         head = kv_head * group + packed_row % group
+-        idx = (0 if bias_b1 else b_idx, 0 if bias_h1 else head, T.min(row, qo_len - 1), T.min(col, kv_len - 1))
+-        return T.if_then_else(T.And(row < qo_len, col < col_end), T.cast(bias[idx], "float32") * LOG2E,
+-                              T.float32(0))
++        idx = (
++            0 if bias_b1 else b_idx,
++            0 if bias_h1 else head,
++            T.min(row, qo_len - 1),
++            T.min(col, kv_len - 1),
++        )
++        return T.if_then_else(
++            T.And(row < qo_len, col < col_end), T.cast(bias[idx], "float32") * LOG2E, T.float32(0)
++        )
+ 
+     TILE_LOADS = (BC * d) // (WARPS * 32 * VEC)
+     # K / V tiles are [BC, d] in shared memory with their 16-byte chunks XOR-swizzled by row: the 8
+@@ -498,16 +554,20 @@ def _attention_split_kv_mma(
+ 
+         @T.inline
+         def load_tile(dst, src, b_idx, kvh, row_start, tid):
+-            """cp.async 16-byte chunks of rows [row_start, row_start + BC) (clamped to the last row)."""
++            """cp.async rows [row_start, row_start + BC), clamped to kv_len, 16 B at a time."""
+             for e in T.unroll(TILE_LOADS):
+                 idx = e * (WARPS * 32) + tid
+                 rr = idx // (d // VEC)
+                 cc = (idx % (d // VEC)) * VEC
+                 row = T.min(row_start + rr, kv_len - 1)
+                 T.s_tir.cp_async_raw.legacy(
+-                    dst.data, _swz(rr, cc),
+-                    src.data, ((b_idx * kv_len + row) * h_kv + kvh) * d + cc,
+-                    16, elem_dtype=dtype, ty=dtype,
++                    dst.data,
++                    _swz(rr, cc),
++                    src.data,
++                    ((b_idx * kv_len + row) * h_kv + kvh) * d + cc,
++                    16,
++                    elem_dtype=dtype,
++                    ty=dtype,
+                 )
+ 
+         @T.inline
+@@ -538,8 +598,11 @@ def _attention_split_kv_mma(
+             n_splits = T.meta_var(num_splits_expr(kv_len, max_splits, min_chunk))
+             # KV heads vary fastest: blocks resident together share a query tile (its bias rows
+             # stay in L2 across heads)
+-            T.device_entry(launch=T.cuda.LaunchConfig(
+-                grid=(h_kv, batch_size * n_tiles, n_splits), block=WARPS * 32))
++            T.device_entry(
++                launch=T.cuda.LaunchConfig(
++                    grid=(h_kv, batch_size * n_tiles, n_splits), block=WARPS * 32
++                )
++            )
+             kvh = T.cuda.block_idx("x")
+             bx = T.cuda.block_idx("y")
+             bz = T.cuda.block_idx("z")
+@@ -572,7 +635,8 @@ def _attention_split_kv_mma(
+             red = T.alloc_local([2], "float32")
+             sc = T.alloc_local([1], "float32")  # the scale still to apply to s (1 once applied)
+ 
+-            # Q fragments: a-register r of k-step kk holds (row g + 8*(r%2), cols 16kk + 8*(r//2) + 2t + {0,1})
++            # Q fragments: a-register r of k-step kk holds row g + 8*(r%2),
++            # cols 16kk + 8*(r//2) + 2t + {0,1}
+             for kk in T.unroll(KD):
+                 for r in T.unroll(4):
+                     for p in T.unroll(2):
+@@ -581,7 +645,8 @@ def _attention_split_kv_mma(
+                         H = kvh * group + pr % group
+                         col = kk * 16 + 8 * (r // 2) + 2 * t4 + p
+                         q_f[kk * 8 + r * 2 + p] = T.if_then_else(
+-                            L < qo_len, q[b_idx, T.min(L, qo_len - 1), H, col], T.cast(0, dtype))
++                            L < qo_len, q[b_idx, T.min(L, qo_len - 1), H, col], T.cast(0, dtype)
++                        )
+             for i in T.unroll(ND * 4):
+                 o[i] = T.float32(0)
+             for r in T.unroll(2):
+@@ -593,7 +658,8 @@ def _attention_split_kv_mma(
+             L_last = T.min(q_tile * BR + BR - 1, qo_len * group - 1) // group
+             kv_hi = T.min(kv_end, L_last + _causal_offset() + 1) if causal is not None else kv_end
+             n_it = T.ceildiv(T.max(kv_hi - kv_start, 0), BC)
+-            # Pipeline (FlashAttention-2): V(j) loads during S = Q K(j)^T, K(j+1) during O += P V(j).
++            # Pipeline (FlashAttention-2): V(j) loads during S = Q K(j)^T,
++            # K(j+1) during O += P V(j).
+             if n_it > 0:
+                 load_tile(K_s, k, b_idx, kvh, kv_start, tid)
+                 load_bias(B_s, bias, b_idx, kvh, q_tile * BR, kv_start, tid)
+@@ -610,23 +676,49 @@ def _attention_split_kv_mma(
+                     for i in T.unroll(4):
+                         s[nt * 4 + i] = T.float32(0)
+                     for kk2 in T.unroll(KD // 2):
+-                        # b0/b1 of k-steps 2kk2 and 2kk2+1: matrix lane // 8 at columns 32kk2 + 8 (lane // 8)
++                        # b0/b1 of k-steps 2kk2 and 2kk2+1:
++                        # matrix lane // 8 at columns 32kk2 + 8 (lane // 8)
+                         T.ptx["ldmatrix.sync.aligned.m8n8.x4.shared.b16"](
+-                            bf[0], bf[1], bf[2], bf[3], K_s.ptr_to([_swz(nt * 8 + lane % 8, kk2 * 32 + 8 * (lane // 8))]))
++                            bf[0],
++                            bf[1],
++                            bf[2],
++                            bf[3],
++                            K_s.ptr_to([_swz(nt * 8 + lane % 8, kk2 * 32 + 8 * (lane // 8))]),
++                        )
+                         for h in T.unroll(2):
+                             kk = kk2 * 2 + h
+-                            T.ptx.mma(s[nt * 4], s[nt * 4 + 1], s[nt * 4 + 2], s[nt * 4 + 3],
+-                                      q_u[kk * 4], q_u[kk * 4 + 1], q_u[kk * 4 + 2], q_u[kk * 4 + 3],
+-                                      bf[h * 2], bf[h * 2 + 1],
+-                                      s[nt * 4], s[nt * 4 + 1], s[nt * 4 + 2], s[nt * 4 + 3], *mma_op)
++                            T.ptx.mma(
++                                s[nt * 4],
++                                s[nt * 4 + 1],
++                                s[nt * 4 + 2],
++                                s[nt * 4 + 3],
++                                q_u[kk * 4],
++                                q_u[kk * 4 + 1],
++                                q_u[kk * 4 + 2],
++                                q_u[kk * 4 + 3],
++                                bf[h * 2],
++                                bf[h * 2 + 1],
++                                s[nt * 4],
++                                s[nt * 4 + 1],
++                                s[nt * 4 + 2],
++                                s[nt * 4 + 3],
++                                *mma_op,
++                            )
+ 
+                 # scale, bias, mask; the row max of this tile
+                 for r in T.unroll(2):
+                     red[r] = NEG
+                 # Interior tiles (every column visible to every row of this warp, no bias) skip the
+                 # per-element mask: only tiles crossing kv_end or the causal diagonal need it.
+-                if T.And(c0 + BC <= kv_end, row0 // group + _causal_offset() >= c0 + BC - 1
+-                         if causal is not None else True) and not has_bias:
++                if (
++                    T.And(
++                        c0 + BC <= kv_end,
++                        row0 // group + _causal_offset() >= c0 + BC - 1
++                        if causal is not None
++                        else True,
++                    )
++                    and not has_bias
++                ):
+                     # the scale is folded into exp2's argument (one FMA per score)
+                     sc[0] = score_scale
+                     for nt in T.unroll(NS):
+@@ -639,10 +731,19 @@ def _attention_split_kv_mma(
+                             pr = row0 + g + 8 * (i // 2)
+                             col = c0 + nt * 8 + 2 * t4 + i % 2
+                             val = s[nt * 4 + i] * score_scale + _bias(
+-                                bias, B_s, b_idx, kvh, pr, warp * 16 + g + 8 * (i // 2), col,
+-                                nt * 8 + 2 * t4 + i % 2, kv_end)
+-                            s[nt * 4 + i] = T.if_then_else(_visible(pr // group, col, kv_end), val,
+-                                                           T.float32(-float("inf")))
++                                bias,
++                                B_s,
++                                b_idx,
++                                kvh,
++                                pr,
++                                warp * 16 + g + 8 * (i // 2),
++                                col,
++                                nt * 8 + 2 * t4 + i % 2,
++                                kv_end,
++                            )
++                            s[nt * 4 + i] = T.if_then_else(
++                                _visible(pr // group, col, kv_end), val, T.float32(-float("inf"))
++                            )
+                             red[i // 2] = T.max(red[i // 2], s[nt * 4 + i])
+                 for r in T.unroll(2):
+                     m_new[r] = T.max(m[r], T.cuda.warp_reduce(red[r], "max", 4) * sc[0])
+@@ -674,17 +775,42 @@ def _attention_split_kv_mma(
+                 # O += P V
+                 for nt2 in T.unroll(ND // 2):
+                     for ks in T.unroll(KS):
+-                        # transposed b0/b1 of n-tiles 2nt2 and 2nt2+1: matrix j = lane // 8 holds rows
++                        # transposed b0/b1 of n-tiles 2nt2 and 2nt2+1:
++                        # matrix j = lane // 8 holds rows
+                         # ks*16 + 8 (j % 2) and columns 16nt2 + 8 (j // 2)
+                         T.ptx["ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16"](
+-                            bf[0], bf[1], bf[2], bf[3],
+-                            V_s.ptr_to([_swz(ks * 16 + 8 * ((lane // 8) % 2) + lane % 8, nt2 * 16 + 8 * (lane // 16))]))
++                            bf[0],
++                            bf[1],
++                            bf[2],
++                            bf[3],
++                            V_s.ptr_to(
++                                [
++                                    _swz(
++                                        ks * 16 + 8 * ((lane // 8) % 2) + lane % 8,
++                                        nt2 * 16 + 8 * (lane // 16),
++                                    )
++                                ]
++                            ),
++                        )
+                         for h in T.unroll(2):
+                             nt = nt2 * 2 + h
+-                            T.ptx.mma(o[nt * 4], o[nt * 4 + 1], o[nt * 4 + 2], o[nt * 4 + 3],
+-                                      p_u[ks * 4], p_u[ks * 4 + 1], p_u[ks * 4 + 2], p_u[ks * 4 + 3],
+-                                      bf[h * 2], bf[h * 2 + 1],
+-                                      o[nt * 4], o[nt * 4 + 1], o[nt * 4 + 2], o[nt * 4 + 3], *mma_op)
++                            T.ptx.mma(
++                                o[nt * 4],
++                                o[nt * 4 + 1],
++                                o[nt * 4 + 2],
++                                o[nt * 4 + 3],
++                                p_u[ks * 4],
++                                p_u[ks * 4 + 1],
++                                p_u[ks * 4 + 2],
++                                p_u[ks * 4 + 3],
++                                bf[h * 2],
++                                bf[h * 2 + 1],
++                                o[nt * 4],
++                                o[nt * 4 + 1],
++                                o[nt * 4 + 2],
++                                o[nt * 4 + 3],
++                                *mma_op,
++                            )
+ 
+             for r in T.unroll(2):
+                 lsum[r] = T.cuda.warp_reduce(lsum[r], "sum", 4)
+@@ -693,9 +819,23 @@ def _attention_split_kv_mma(
+                     pr = row0 + g + 8 * (i // 2)
+                     L = pr // group
+                     if L < qo_len:
+-                        o_part[_o_index(max_splits, bz, b_idx, L, kvh * group + pr % group, nt * 8 + 2 * t4 + i % 2)] = T.cast(
+-                            T.if_then_else(lsum[i // 2] > T.float32(0), o[nt * 4 + i] / lsum[i // 2],
+-                                           T.float32(0)), o_dtype)
++                        o_part[
++                            _o_index(
++                                max_splits,
++                                bz,
++                                b_idx,
++                                L,
++                                kvh * group + pr % group,
++                                nt * 8 + 2 * t4 + i % 2,
++                            )
++                        ] = T.cast(
++                            T.if_then_else(
++                                lsum[i // 2] > T.float32(0),
++                                o[nt * 4 + i] / lsum[i // 2],
++                                T.float32(0),
++                            ),
++                            o_dtype,
++                        )
+             if t4 == 0:
+                 for r in T.unroll(2):
+                     pr = row0 + g + 8 * r
+@@ -703,7 +843,8 @@ def _attention_split_kv_mma(
+                     if L < qo_len:
+                         # a row with no visible key in this split: weight 0 in the merge
+                         lse_part[bz, b_idx, L, kvh * group + pr % group] = T.if_then_else(
+-                            lsum[r] > T.float32(0), m[r] + T.log2(lsum[r]), NEG)
++                            lsum[r] > T.float32(0), m[r] + T.log2(lsum[r]), NEG
++                        )
+ 
+     if has_bias:
+ 
+diff --git a/tests/python/relax/test_backend_dispatch_attention.py b/tests/python/relax/test_backend_dispatch_attention.py
+new file mode 100644
+index 0000000000..be0aee56ff
+--- /dev/null
++++ b/tests/python/relax/test_backend_dispatch_attention.py
+@@ -0,0 +1,270 @@
++# Licensed to the Apache Software Foundation (ASF) under one
++# or more contributor license agreements.  See the NOTICE file
++# distributed with this work for additional information
++# regarding copyright ownership.  The ASF licenses this file
++# to you under the Apache License, Version 2.0 (the
++# "License"); you may not use this file except in compliance
++# with the License.  You may obtain a copy of the License at
++#
++#   http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing,
++# software distributed under the License is distributed on an
++# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++# KIND, either express or implied.  See the License for the
++# specific language governing permissions and limitations
++# under the License.
++"""Tests for ``relax.backend.DispatchAttention``.
++
++* The rewrite: few static query rows go to the split-KV kernel and a merge; symbolic rows
++  (prefill) to one kernel writing the output directly; calls the kernels do not cover
++  (non-GPU targets, sliding window) are left for legalization.
++* Numerics on CUDA against a float64 NumPy reference: GQA groups 1/2/4/6, head dims 64/128,
++  no mask / TopLeft / BottomRight, broadcast and per-head biases (fp32 and 2-byte), empty
++  rows, fp32 (scalar kernel) and fp16/bf16 (tensor-core kernel on sm_80+), split and
++  direct modes.
++"""
++
++import numpy as np
++import pytest
++
++import tvm
++import tvm_tirx
++from tvm import relax
++from tvm_tirx.ir.base import assert_structural_equal
++from tvm_tirx.testing import env
++
++try:
++    import ml_dtypes
++except ImportError:  # pragma: no cover
++    ml_dtypes = None
++
++
++def _np_dtype(dtype):
++    if dtype == "bfloat16":
++        return ml_dtypes.bfloat16
++    return {"float16": np.float16, "float32": np.float32}[dtype]
++
++
++def _reference(q, k, v, bias, causal):
++    """float64 attention. q [b, qo, h_q, d]; k / v [b, kv, h_kv, d]; bias broadcastable to
++    [b, h_q, qo, kv]. Rows with no visible key are 0."""
++    q, k, v = (x.astype("float64") for x in (q, k, v))
++    _, qo, h_q, d = q.shape
++    kv, h_kv = k.shape[1], k.shape[2]
++    k = np.repeat(k, h_q // h_kv, axis=2)
++    v = np.repeat(v, h_q // h_kv, axis=2)
++    s = np.einsum("bqhd,bkhd->bhqk", q, k) / np.sqrt(d)
++    if bias is not None:
++        s = s + bias.astype("float64")
++    if causal is not None:
++        offset = abs(kv - qo) if causal == "BottomRight" else 0
++        visible = np.arange(kv)[None, :] <= np.arange(qo)[:, None] + offset
++        s = np.where(visible, s, -np.inf)
++    m = s.max(-1, keepdims=True)
++    p = np.exp(s - np.where(np.isfinite(m), m, 0))
++    denom = p.sum(-1, keepdims=True)
++    p = np.where(denom > 0, p / np.where(denom > 0, denom, 1), 0)
++    return np.einsum("bhqk,bkhd->bqhd", p, v)
++
++
++def _attention_module(h_q, h_kv, d, qo, causal, bias_shape, dtype, bias_dtype, window=None):
++    """main(q, k, v[, bias]) = nn.attention(...), KV length symbolic, qo static or a Var."""
++    kv_len = tvm_tirx.tirx.Var("kv_len", "int64")
++    q_ty = relax.TensorType([1, qo, h_q, d], dtype)
++    kv_ty = relax.TensorType([1, kv_len, h_kv, d], dtype)
++    params = [relax.Var("q", q_ty), relax.Var("k", kv_ty), relax.Var("v", kv_ty)]
++    if bias_shape is not None:
++        params.append(relax.Var("bias", relax.TensorType([*bias_shape, qo, kv_len], bias_dtype)))
++    bb = relax.BlockBuilder()
++    with bb.function("main", params):
++        with bb.dataflow():
++            out = bb.emit_output(
++                relax.op.nn.attention(
++                    *params[:3],
++                    params[3] if bias_shape is not None else None,
++                    causal_mask=causal,
++                    window_size=window,
++                )
++            )
++        bb.emit_func_output(out)
++    return bb.get()
++
++
++def _cuda_target():
++    return tvm_tirx.target.Target({"kind": "cuda", "arch": "sm_80"})
++
++
++def _kernel_names(mod):
++    return sorted(gv.name_hint for gv in mod.get_global_vars() if gv.name_hint != "main")
++
++
++def test_few_rows_split_and_merge():
++    mod = _attention_module(32, 8, 128, 4, None, None, "bfloat16", "float32")
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention()(mod)
++    assert _kernel_names(mod) == ["attention_merge_splits", "attention_split_kv_mma"]
++
++
++def test_symbolic_rows_one_kernel():
++    rows = tvm_tirx.tirx.Var("qo", "int64")
++    mod = _attention_module(32, 8, 128, rows, "BottomRight", None, "bfloat16", "float32")
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention()(mod)
++    assert _kernel_names(mod) == ["attention_split_kv_mma"]
++    # the kernel writes the output itself: no reshape after it
++    assert "reshape" not in mod["main"].script()
++
++
++def test_many_static_rows_one_kernel():
++    """Rows filling at least ``min_ctas`` thread blocks do not split the KV length."""
++    mod = _attention_module(32, 8, 128, 1024, None, None, "float16", "float32")
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention(min_ctas=128)(mod)
++    assert _kernel_names(mod) == ["attention_split_kv_mma"]
++
++
++def test_fp32_uses_scalar_kernel():
++    mod = _attention_module(8, 2, 64, 3, None, None, "float32", "float32")
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention()(mod)
++    assert _kernel_names(mod) == ["attention_merge_splits", "attention_split_kv"]
++
++
++def test_distinct_configs_in_one_module():
++    """Two calls with different configurations get two kernels with distinct symbols, and a
++    repeated configuration reuses its kernel."""
++    kv_len = tvm_tirx.tirx.Var("kv_len", "int64")
++    rows = tvm_tirx.tirx.Var("qo", "int64")
++    kv_ty = relax.TensorType([1, kv_len, 8, 128], "bfloat16")
++    q1 = relax.Var("q1", relax.TensorType([1, 4, 32, 128], "bfloat16"))
++    q2 = relax.Var("q2", relax.TensorType([1, rows, 32, 128], "bfloat16"))
++    k, v = relax.Var("k", kv_ty), relax.Var("v", kv_ty)
++    bb = relax.BlockBuilder()
++    with bb.function("main", [q1, q2, k, v]):
++        with bb.dataflow():
++            a = bb.emit(relax.op.nn.attention(q1, k, v))
++            b = bb.emit(relax.op.nn.attention(q2, k, v, causal_mask="BottomRight"))
++            c = bb.emit(relax.op.nn.attention(q1, k, v))
++            out = bb.emit_output(relax.Tuple([a, b, c]))
++        bb.emit_func_output(out)
++    with _cuda_target():
++        mod = relax.backend.DispatchAttention()(bb.get())
++    names = _kernel_names(mod)
++    assert len(names) == 3, names  # split-KV, merge, and the causal one-split kernel
++    assert all("global_symbol" not in (mod[n].attrs or {}) for n in names)
++    mod = relax.transform.AttachGlobalSymbol()(mod)
++    symbols = [mod[n].attrs["global_symbol"] for n in names]
++    assert len(set(symbols)) == len(symbols), symbols
++
++
++@pytest.mark.parametrize(
++    "target, window",
++    [({"kind": "llvm"}, None), ({"kind": "cuda", "arch": "sm_80"}, 16)],
++    ids=["cpu", "window"],
++)
++def test_uncovered_calls_left_alone(target, window):
++    mod = _attention_module(8, 2, 64, 3, None, None, "float16", "float32", window=window)
++    with tvm_tirx.target.Target(target):
++        after = relax.backend.DispatchAttention()(mod)
++    assert _kernel_names(after) == []
++    assert_structural_equal(after, mod)
++
++
++# (h_q, h_kv, d, qo_len, kv_len, causal, bias (batch, heads) or None, symbolic rows, dtype,
++#  bias dtype): split (static few rows) and direct (symbolic rows) modes of both kernels
++_CASES = [
++    # scalar kernel (fp32)
++    (8, 2, 64, 1, 300, None, None, False, "float32", None),
++    (6, 1, 64, 5, 600, "TopLeft", (1, 6), False, "float32", "float32"),
++    (8, 2, 64, 4, 4097, None, None, False, "float32", None),  # trailing splits with no KV rows
++    (8, 2, 64, 70, 70, "BottomRight", (1, 8), True, "float32", "float32"),
++    # tensor-core kernel (fp16 / bf16, sm_80+)
++    (16, 8, 128, 4, 1024, None, None, False, "bfloat16", None),
++    (32, 8, 128, 32, 2048, "BottomRight", None, False, "bfloat16", None),
++    (6, 1, 64, 5, 600, "TopLeft", (1, 6), False, "float16", "float32"),
++    (32, 32, 128, 64, 2048, None, None, False, "bfloat16", None),
++    (8, 2, 64, 4, 4097, None, None, False, "bfloat16", None),
++    (16, 8, 128, 77, 77, None, (1, 1), True, "bfloat16", "float32"),
++    (16, 8, 128, 77, 77, None, (1, 1), True, "bfloat16", "bfloat16"),
++    (12, 2, 128, 130, 130, "BottomRight", (1, 12), True, "float16", "float16"),
++    (12, 2, 128, 300, 300, None, None, True, "float16", None),
++    (16, 8, 128, 1024, 1024, "BottomRight", None, True, "bfloat16", None),
++]
++
++_TOL = {"float32": 1e-4, "float16": 5e-3, "bfloat16": 3e-2}
++
++
++def _case_id(case):
++    h_q, h_kv, d, qo, kv, causal, bias, sym, dtype, bias_dtype = case
++    bias_id = f"bias{bias[0]}x{bias[1]}_{bias_dtype}" if bias else "nobias"
++    return f"{dtype}_hq{h_q}_hkv{h_kv}_d{d}_qo{qo}_kv{kv}_{causal}_{bias_id}{'_sym' if sym else ''}"
++
++
++@pytest.mark.gpu
++@pytest.mark.skipif(not env.has_gpu() or not tvm_tirx.cuda(0).exist, reason="need CUDA")
++@pytest.mark.skipif(ml_dtypes is None, reason="need ml_dtypes")
++@pytest.mark.parametrize("case", _CASES, ids=_case_id)
++def test_matches_reference(case):
++    h_q, h_kv, d, qo, kv, causal, bias_hb, sym, dtype, bias_dtype = case
++    dev = tvm_tirx.cuda(0)
++    target = tvm_tirx.target.Target.from_device(dev)
++    rng = np.random.default_rng(0)
++    np_dt = _np_dtype(dtype)
++    q = rng.standard_normal((1, qo, h_q, d)).astype("float32").astype(np_dt)
++    k = rng.standard_normal((1, kv, h_kv, d)).astype("float32").astype(np_dt)
++    v = rng.standard_normal((1, kv, h_kv, d)).astype("float32").astype(np_dt)
++    bias = None
++    if bias_hb is not None:
++        bias = rng.standard_normal((*bias_hb, qo, kv)).astype("float32")
++        bias[..., 3::7] = -np.inf  # masked columns
++        bias = bias.astype(_np_dtype(bias_dtype))
++
++    rows = tvm_tirx.tirx.Var("qo", "int64") if sym else qo
++    mod = _attention_module(h_q, h_kv, d, rows, causal, bias_hb, dtype, bias_dtype)
++    with target:
++        mod = relax.backend.DispatchAttention()(mod)
++    assert _kernel_names(mod), "the call was not dispatched"
++    vm = relax.VirtualMachine(tvm.compile(mod, target), dev)
++    args = [tvm_tirx.runtime.tensor(x, dev) for x in (q, k, v)]
++    if bias is not None:
++        args.append(tvm_tirx.runtime.tensor(bias, dev))
++    out = vm["main"](*args).numpy().astype("float64")
++
++    ref = _reference(q, k, v, bias, causal)
++    assert np.isfinite(out).all()
++    np.testing.assert_allclose(out, ref, atol=_TOL[dtype], rtol=0)
++
++
++def test_default_cuda_pipeline_dispatches():
++    """The default CUDA pipeline runs DispatchAttention among its library dispatch passes."""
++    from tvm.relax.backend.cuda import pipeline as cuda_pipeline
++
++    names = [p.info.name for p in cuda_pipeline.library_dispatch_passes(_cuda_target())]
++    assert "DispatchAttention" in names, names
++
++
++@pytest.mark.gpu
++@pytest.mark.skipif(not env.has_gpu() or not tvm_tirx.cuda(0).exist, reason="need CUDA")
++def test_default_cuda_pipeline_matches_reference():
++    dev = tvm_tirx.cuda(0)
++    target = tvm_tirx.target.Target.from_device(dev)
++    mod = _attention_module(8, 2, 64, 4, "BottomRight", None, "float16", "float32")
++    ex = tvm.compile(mod, target)  # the default GPU pipeline
++    rng = np.random.default_rng(0)
++    q = rng.standard_normal((1, 4, 8, 64)).astype("float16")
++    k = rng.standard_normal((1, 300, 2, 64)).astype("float16")
++    v = rng.standard_normal((1, 300, 2, 64)).astype("float16")
++    out = relax.VirtualMachine(ex, dev)["main"](
++        *[tvm_tirx.runtime.tensor(x, dev) for x in (q, k, v)]
++    )
++    np.testing.assert_allclose(
++        out.numpy().astype("float64"),
++        _reference(q, k, v, None, "BottomRight"),
++        atol=_TOL["float16"],
++        rtol=0,
++    )
++
++
++if __name__ == "__main__":
++    tvm_tirx.testing.main()

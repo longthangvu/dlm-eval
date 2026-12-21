@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: longthangvu <vuthanglonghd@gmail.com>
+Date: Wed, 9 Dec 2026 12:55:15 -0500
+Subject: [PATCH] [Relax][Backend] Attention kernel: pick the block order from
+ the L2 size at run time
+
+KV heads fastest shares a broadcast bias (and runs causal's heaviest tiles of every head
+first); query tiles fastest shares one head's K/V. The kernel picks heads fastest when the
+bias exceeds L2, or, without a bias, unless all heads' K/V does. The L2 size comes from the
+target's l2_cache_size_bytes (32 MB when absent). On sm_89 (48 MB L2): LLaDA 4k prefill
+1.28 -> 1.14x torch SDPA, SDAR 2k bias prefill 0.96 -> 0.84x.
+
+The two block indices go through a local buffer: selecting between the orders inside the
+index expressions stalled the arithmetic simplifier.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tvm/relax/backend/dispatch_attention.py   |  8 ++++-
+ .../frontend/nn/llm/_attention_kernels.py     | 35 +++++++++++++++----
+ 2 files changed, 35 insertions(+), 8 deletions(-)
+
+diff --git a/python/tvm/relax/backend/dispatch_attention.py b/python/tvm/relax/backend/dispatch_attention.py
+index 3c261a7d53..ab0888a1bc 100644
+--- a/python/tvm/relax/backend/dispatch_attention.py
++++ b/python/tvm/relax/backend/dispatch_attention.py
+@@ -131,10 +131,16 @@ class AttentionDispatcher(BackendDispatcher):
+             min_chunk=self.min_chunk,
+         )
+ 
++        # the L2 size picks the tensor-core kernel's block order (the target's
++        # l2_cache_size_bytes; 32 MB when the target does not say)
++        l2_bytes = int(dict(target.attrs).get("l2_cache_size_bytes", 32 << 20))
++
+         def make_kernel():
+             # pylint: disable=protected-access
+             if use_mma:  # tensor cores (CUDA sm_80+, fp16/bf16)
+-                return ak._attention_split_kv_mma(h_kv, h_q, d, dtype, **kernel_args)
++                return ak._attention_split_kv_mma(
++                    h_kv, h_q, d, dtype, l2_bytes=l2_bytes, **kernel_args
++                )
+             return ak._attention_split_kv(h_kv, h_q, d, dtype, target, **kernel_args)
+ 
+         key = (
+diff --git a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+index da7a181a77..3207837a0c 100644
+--- a/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
++++ b/python/tvm/relax/frontend/nn/llm/_attention_kernels.py
+@@ -457,6 +457,7 @@ def _attention_split_kv_mma(
+     sm_scale: float | None = None,
+     max_splits: int = 1,
+     min_chunk: int = 256,
++    l2_bytes: int = 32 << 20,
+ ):
+     """The split-KV kernel of ``_attention_split_kv`` on tensor cores (same signature and outputs).
+ 
+@@ -539,6 +540,14 @@ def _attention_split_kv_mma(
+         )
+ 
+     TILE_LOADS = (BC * d) // (WARPS * 32 * VEC)
++    # bytes per (query row x KV column) of the bias, and per KV row of all heads' K and V
++    BIAS_FACTOR = (2 if bias_dtype in ("float16", "bfloat16") else 4) * (1 if bias_h1 else h_q)
++    KV_FACTOR = h_kv * d * 2 * 2
++    rows64, kv64, batch64 = (T.cast(x, "int64") for x in (qo_len, kv_len, batch_size))
++    if has_bias:
++        HEADS_FIRST = rows64 * kv64 * BIAS_FACTOR * (1 if bias_b1 else batch64) > l2_bytes
++    else:
++        HEADS_FIRST = batch64 * kv64 * KV_FACTOR <= l2_bytes
+     # K / V tiles are [BC, d] in shared memory with their 16-byte chunks XOR-swizzled by row: the 8
+     # rows an ldmatrix reads at one logical chunk land in distinct banks, without padding (padding
+     # would raise a tile pair past 32 KB and fit 2 CTAs per SM instead of 3).
+@@ -596,15 +605,27 @@ def _attention_split_kv_mma(
+         def body(q, k, v, bias, o_part, lse_part):
+             n_tiles = T.meta_var(T.ceildiv(qo_len * group, BR))
+             n_splits = T.meta_var(num_splits_expr(kv_len, max_splits, min_chunk))
+-            # KV heads vary fastest: blocks resident together share a query tile (its bias rows
+-            # stay in L2 across heads)
++            # Block order, chosen at run time from what overflows L2. KV heads fastest: the blocks
++            # resident together share a query tile, so a bias broadcast over heads is read once
++            # (and causal's heaviest tiles of every head run first). Query tiles fastest: they
++            # share one head's K/V. With a bias, heads go fastest when the bias exceeds L2;
++            # without one, unless all heads' K/V does.
++            n_bt = T.meta_var(batch_size * n_tiles)
+             T.device_entry(
+-                launch=T.cuda.LaunchConfig(
+-                    grid=(h_kv, batch_size * n_tiles, n_splits), block=WARPS * 32
+-                )
++                launch=T.cuda.LaunchConfig(grid=(h_kv * n_bt, 1, n_splits), block=WARPS * 32)
+             )
+-            kvh = T.cuda.block_idx("x")
+-            bx = T.cuda.block_idx("y")
++            lin = T.cuda.block_idx("x")
++            # (kv head, batch x query tile) through a local buffer: index expressions that select
++            # between the two orders inline would stall the arithmetic simplifier
++            blk = T.alloc_local([2], "int32")
++            if HEADS_FIRST:
++                blk[0] = lin % h_kv
++                blk[1] = lin // h_kv
++            else:
++                blk[0] = lin // n_bt
++                blk[1] = lin % n_bt
++            kvh = blk[0]
++            bx = blk[1]
+             bz = T.cuda.block_idx("z")
+             tid = T.cuda.thread_idx("x")
+             warp = tid // 32

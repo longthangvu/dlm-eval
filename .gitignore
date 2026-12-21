@@ -1,0 +1,10 @@
+# Local setup and outputs: never committed.
+env.local.sh
+.venv/
+3rdparty/
+runs/
+artifacts/
+tune/
+__pycache__/
+*.pyc
+.pytest_cache/
