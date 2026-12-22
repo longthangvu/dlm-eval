@@ -26,9 +26,14 @@ scripts/00_smoke.sh
 4. creates `.venv` with tvm-ffi from the checkout and the pinned requirements in `env/`;
 5. writes `env.local.sh`, which every script sources.
 
+On Metal, setup also builds `.run/libdlmsignpost.dylib` from `dlmeval/profile/signpost.c` with `clang`. The
+traced profiles mark their ranges with it (`docs/06_analysis.md`).
+
 The patched tree is identical to the development branch `patches/PIN:tvm_head`. `PROVENANCE.md` lists the
 patches. `--tvm-src DIR` patches and builds an existing clean checkout of `tvm_base`. `--reuse-env FILE`
-uses a TVM that is already built, and records whether it is the pinned tree.
+uses a TVM that is already built, and records whether it is the pinned tree. It changes nothing in that environment:
+it lists the pinned requirements (`env/`) that the environment lacks or has at another version, with the `pip`
+command to install the missing ones.
 
 `scripts/00_smoke.sh` does two things:
 - it prints the environment: torch, the device, the patch set, and whether TVM sees the GPU;

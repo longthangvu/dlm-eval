@@ -469,17 +469,6 @@ def test_drop_ktrace_removes_only_recent_leftovers(tmp_path, monkeypatch):
     assert old.exists() and not new.exists() and other.exists()
 
 
-def test_signpost_path_prefers_env_then_local_then_run_dir(tmp_path, monkeypatch):
-    from dlmeval.profile import ranges
-    monkeypatch.setenv("DLM_SIGNPOST_LIB", "/x/lib.dylib")
-    assert ranges._signpost_path() == "/x/lib.dylib"
-    monkeypatch.delenv("DLM_SIGNPOST_LIB")
-    here = pathlib.Path(ranges.__file__).with_name("libdlmsignpost.dylib")
-    run = pathlib.Path(ranges.__file__).resolve().parents[2] / ".run" / "libdlmsignpost.dylib"
-    expected = here if here.exists() or not run.exists() else run
-    assert ranges._signpost_path() == str(expected)
-
-
 def test_nsys_counts_graph_captures_and_launches_per_request(tmp_path):
     p = tmp_path / "t.sqlite"
     _fake_nsys(str(p))
@@ -1104,3 +1093,22 @@ def test_analyze_expands_row_dirs(tmp_path):
     assert analyze.expand_configs([row]) == [row / "bare_gsm8k_256", row / "bare_humaneval_256"]
     assert analyze.expand_configs([cfg]) == [cfg]
     assert analyze.expand_configs([tmp_path / "missing"]) == [tmp_path / "missing"]
+
+
+def test_signpost_library_lookup(tmp_path, monkeypatch):
+    """DLM_SIGNPOST_LIB wins; else <repo>/.run (scripts/01_setup.sh metal builds it there); a missing library is an
+    error that names the build, not a dlopen failure inside an xctrace-launched child."""
+    import pathlib
+
+    from dlmeval.profile import ranges
+
+    repo = pathlib.Path(ranges.__file__).resolve().parents[2]
+    built = repo / ".run" / ranges.SIGNPOST_LIB
+    monkeypatch.setenv("DLM_SIGNPOST_LIB", str(tmp_path / "x.dylib"))
+    assert ranges._signpost_path() == str(tmp_path / "x.dylib")
+    monkeypatch.delenv("DLM_SIGNPOST_LIB")
+    if built.is_file():
+        assert ranges._signpost_path() == str(built)
+    else:
+        with pytest.raises(FileNotFoundError, match="01_setup.sh metal"):
+            ranges._signpost_path()

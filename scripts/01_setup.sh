@@ -12,9 +12,11 @@
 #      no commits). A rerun on an already patched tree skips this step.
 #   3. Build with configs/tvm/<preset>.cmake (cmake -C, Ninja).
 #   4. Create the venv (.venv, or $VENV) and install tvm-ffi from the checkout plus env/requirements*.
+#      Metal: build .run/libdlmsignpost.dylib (the traced profiles' os_signpost ranges).
 #   5. Write env.local.sh. Every script sources it.
 # --reuse-env FILE sources FILE (it must put tvm and tvm_tirx on PYTHONPATH), records which TVM it
-# finds and whether it equals patches/PIN:tvm_head, and writes env.local.sh to source FILE.
+# finds and whether it equals patches/PIN:tvm_head, and writes env.local.sh to source FILE. It also lists the pinned
+# requirements the reused environment lacks (installs nothing) and, on Metal, builds the signpost library.
 #
 # Env: DLMEVAL_PRESET (the machine preset env.local.sh selects, configs/presets.toml; default: the
 #      generic <cuda|metal> one; with --reuse-env, written only when set), CUDA_ARCH (required for cuda),
@@ -54,6 +56,49 @@ tvm_report() {  # <tvm-dir>
   echo "#   HEAD $(git -C "$tvm" rev-parse HEAD 2>/dev/null || echo '?'); $state"
 }
 
+# Metal: the os_signpost library of the traced profiles (dlmeval/profile/ranges.py), built here, never committed.
+signpost_lib() {
+  [ "$preset" = metal ] || return 0
+  local src="$root/dlmeval/profile/signpost.c" lib="$root/.run/libdlmsignpost.dylib"
+  mkdir -p "$root/.run"
+  if [ ! -f "$lib" ] || [ "$src" -nt "$lib" ]; then
+    clang -O2 -dynamiclib -o "$lib" "$src"
+    echo "built $lib"
+  fi
+}
+
+# --reuse-env: report the pinned requirements the reused environment lacks or has at another version (it is not
+# changed here; install what is missing into it yourself).
+check_requirements() {
+  local f
+  for f in "$root/env/requirements.txt" "$root/env/requirements-$([ "$preset" = cuda ] && echo cuda || echo mps).txt"; do
+    python - "$f" <<'PY'
+import re, sys
+from importlib import metadata
+miss, other = [], []
+for line in open(sys.argv[1]):
+    line = line.split("#")[0].strip()
+    m = re.match(r"([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*(?:(==|>=)\s*([^\s;]+))?", line)
+    if not line or line.startswith("-") or not m:
+        continue
+    name, op, want = m.groups()
+    try:
+        have = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        miss.append(line)
+        continue
+    if op == "==" and have.split("+")[0] != want:
+        other.append(f"{name} {have} (pinned {want})")
+for x in miss:
+    print(f"# MISSING  {x}")
+for x in other:
+    print(f"# version  {x}")
+if miss:
+    print(f"# install into the reused environment: python -m pip install " + " ".join(repr(x) for x in miss))
+PY
+  done
+}
+
 if [ -n "$reuse" ]; then
   # shellcheck disable=SC1090
   . "$reuse"
@@ -68,6 +113,8 @@ if [ -n "$reuse" ]; then
   } > "$envfile"
   cat "$envfile"
   echo "wrote $envfile"
+  check_requirements
+  signpost_lib
   exit 0
 fi
 
@@ -120,6 +167,8 @@ if [ "${SKIP_VENV:-0}" != 1 ]; then
   esac
   "${pip[@]}" -r "$root/env/requirements.txt"
 fi
+
+signpost_lib
 
 # ---- 5. env.local.sh ----------------------------------------------------------------------------
 nvcc="$(sed -n 's/^CMAKE_CUDA_COMPILER:[A-Z]*=//p' "$build/CMakeCache.txt")"

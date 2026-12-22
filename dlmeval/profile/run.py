@@ -354,6 +354,9 @@ def _xctrace(child: list[str], env: dict, out: pathlib.Path, keep_report: bool) 
     # TVM_METAL_PROFILE_DISPATCH: one labelled compute encoder per TVM dispatch (tvm-tirx
     # dlm/metal-dispatch-labels), so each GPU interval is one kernel; set in the traced run only
     env = dict(env, DLM_PROFILE="signpost", TVM_METAL_PROFILE_DISPATCH="1")
+    from dlmeval.profile.ranges import _signpost_path  # noqa: PLC0415
+
+    _signpost_path()  # fail here, with how to build it, rather than as an exit code from xctrace
     trace = out / "trace.trace"
     shutil.rmtree(trace, ignore_errors=True)
     # xctrace --launch need not hand the shell's environment or cwd to the target: pass what the child
@@ -371,7 +374,11 @@ def _xctrace(child: list[str], env: dict, out: pathlib.Path, keep_report: bool) 
         from dlmeval.profile.xctrace_parse import export  # noqa: PLC0415
 
         export(trace, out)
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as e:
+        if not (out / "profile_requests.jsonl").exists():
+            print(f"[profile] xctrace exited {e.returncode} and the traced child wrote no profile_requests.jsonl: it "
+                  f"failed before finishing, and xctrace does not show its error. Run the child without xctrace to "
+                  f"see it: the same command with DLM_PROFILE=signpost and --inner.", file=sys.stderr)
         # a failed recording leaves a multi-GB bundle and the child's profile_requests.jsonl; drop both,
         # so a resuming script does not take the run for done
         shutil.rmtree(trace, ignore_errors=True)

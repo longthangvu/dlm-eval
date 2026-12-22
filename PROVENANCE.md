@@ -75,9 +75,10 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/profile/metal_counters.py` | `harness/profile/metal_counters.py` | copied |
 | `dlmeval/profile/nsys_parse.py` | `harness/profile/nsys_parse.py` | copied |
 | `dlmeval/profile/peaks.py` | `harness/profile/peaks.py` | copied |
-| `dlmeval/profile/ranges.py` | `harness/profile/ranges.py` | copied |
+| `dlmeval/profile/ranges.py` | `harness/profile/ranges.py` | the signpost library from `.run/` (built by `scripts/01_setup.sh metal`); a missing library is an error naming the build |
+| `dlmeval/profile/signpost.c` | `harness/profile/signpost.c` | copied (build note updated) |
 | `dlmeval/profile/roofline.py` | `harness/profile/roofline.py` | copied |
-| `dlmeval/profile/run.py` | `harness/profile/run.py` | pruned: backends `hf` and `bare` only (no Relax-VM `tvm`) |
+| `dlmeval/profile/run.py` | `harness/profile/run.py` | pruned: backends `hf` and `bare` only (no Relax-VM `tvm`); the xctrace child gets `DLMEVAL_*`; checks the signpost library before recording and says when the child died early |
 | `dlmeval/profile/xctrace_parse.py` | `harness/profile/xctrace_parse.py` | copied |
 | `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | `task_dir` also finds new run ids and prefers the run covering the most documents; `@preset/config` roots; identical responses over the documents both ran; partial coverage marked apart from significance |
 | `dlmeval/report/gate.py` | `harness/eval/gate.py` | copied |

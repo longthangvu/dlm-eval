@@ -36,14 +36,22 @@ def parse(msg: str) -> tuple[str, dict]:
     return name, attrs
 
 
+SIGNPOST_LIB = "libdlmsignpost.dylib"
+
+
 def _signpost_path() -> str:
-    """DLM_SIGNPOST_LIB, else the dylib next to this file, else the workspace's .run/ copy (m4 builds it there)."""
+    """DLM_SIGNPOST_LIB, else <repo>/.run/libdlmsignpost.dylib (scripts/01_setup.sh metal builds it from
+    dlmeval/profile/signpost.c), else one next to this file. A missing library is an error that says how to build it."""
     env = os.environ.get("DLM_SIGNPOST_LIB")
     if env:
         return env
-    here = pathlib.Path(__file__).with_name("libdlmsignpost.dylib")
-    run = pathlib.Path(__file__).resolve().parents[2] / ".run" / "libdlmsignpost.dylib"
-    return str(here if here.exists() or not run.exists() else run)
+    here = pathlib.Path(__file__).resolve()
+    for p in (here.parents[2] / ".run" / SIGNPOST_LIB, here.with_name(SIGNPOST_LIB)):
+        if p.is_file():
+            return str(p)
+    raise FileNotFoundError(f"{SIGNPOST_LIB} not found (DLM_PROFILE=signpost needs it): run scripts/01_setup.sh metal, "
+                            f"or `clang -O2 -dynamiclib -o .run/{SIGNPOST_LIB} dlmeval/profile/signpost.c` in "
+                            f"{here.parents[2]}, or set DLM_SIGNPOST_LIB")
 
 
 def _load_signpost():
