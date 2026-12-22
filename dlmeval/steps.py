@@ -45,7 +45,7 @@ import sys
 import time
 from pathlib import Path
 
-from dlmeval import configs, paths, presets
+from dlmeval import configs, paths, presets, protocol
 
 PY = sys.executable
 CALIB = ("gsm8k", "humaneval")
@@ -171,7 +171,9 @@ def sweep(model: str, preset: str, config: str, axis: str, value: int, n: int = 
         raise SystemExit(f"sweep axis {axis!r}: context or budget")
     out = paths.out_for(preset) / "sweep" / preset / model / config / leaf
     done = _kind_done(out, "untraced")
-    cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, "--task", "gsm8k", "--n", str(n), *extra,
+    # peak memory at the protocol's interval: profile runs leave the sampler off unless asked (dlmeval.profile.run)
+    mem = ["--arg", f"mem_sample_ms={protocol.load()['memory']['sample_interval_ms']}"]
+    cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, *mem, "--task", "gsm8k", "--n", str(n), *extra,
            "--kind", "untraced", "--out", str(out)]
     return Step("sweep", f"sweep {model} {config} {leaf} n={n}", [] if done else [cmd], out, done,
                 note="done" if done else "new")
