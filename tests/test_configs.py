@@ -34,6 +34,8 @@ def expected(model: str, preset: str) -> set[str]:
     out = NAMED | {f"chain_{s}" for s in CHAIN[(model, backend)]}
     if model == "nemotron_diffusion" and preset in ("ws", "orin"):
         out |= GEMM
+    if model == "sdar" and preset in ("orin", "m4"):  # E3.2 (ws has it in its grid)
+        out |= {"nofold_d2"}
     return out
 
 

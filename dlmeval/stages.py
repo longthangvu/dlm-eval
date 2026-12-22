@@ -3,11 +3,14 @@
     python -m dlmeval.stages <stage> --host <preset> [--model <m>] [--candidates N] -- <command...>
 
 Runs the command, then appends one JSON line to <DLMEVAL_OUT>/stages/<host>.jsonl: stage, host, model, the command,
-wall seconds, exit code, candidate runs, start and end (UTC), and this repository's commit. The exit code is passed
-through; a failed stage is recorded with its code and not counted by the report.
+wall seconds, exit code, candidate runs, start and end (UTC), the command's peak resident memory (`peak_rss_mib`, the
+largest of its process tree's, from getrusage), and this repository's commit. The exit code is passed through; a
+failed stage is recorded with its code and not counted by the report.
 
-Stages (config_cost groups them): traces, replay, export, tuning, microbench, profile, select, grid, validation.
-Run records (manifest.json / done.json) already carry their own timings and need no wrapper.
+Stages of the configuration workflow (scripts/04_calibrate.sh; config_cost groups them): traces, replay, export,
+tuning, microbench, profile, select, grid, validation. One more, `build`, times the evaluation's other builds
+(scripts/03_build.sh: the export inventory's wall time and peak RSS); config_cost leaves it out. Run records
+(manifest.json / done.json) already carry their own timings and need no wrapper.
 """
 
 from __future__ import annotations
@@ -15,13 +18,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import resource
 import subprocess
 import sys
 import time
 
 from dlmeval import paths, presets
 
-STAGES = ("traces", "replay", "export", "tuning", "microbench", "profile", "select", "grid", "validation")
+STAGES = ("traces", "replay", "export", "tuning", "microbench", "profile", "select", "grid", "validation", "build")
 
 
 def _now() -> str:
@@ -54,8 +58,11 @@ def main(argv=None) -> int:
         p.error("no command after --")
     start, t = _now(), time.monotonic()
     rc = subprocess.call(cmd)
-    record(a.stage, a.host, time.monotonic() - t, rc, model=a.model, candidates=a.candidates, cmd=cmd, start=start,
-           end=_now())
+    wall = time.monotonic() - t
+    maxrss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss  # KiB on Linux, bytes on macOS
+    peak_mib = round(maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10), 1)
+    record(a.stage, a.host, wall, rc, model=a.model, candidates=a.candidates, cmd=cmd, start=start,
+           end=_now(), peak_rss_mib=peak_mib)
     return rc
 
 

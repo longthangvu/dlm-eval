@@ -1,4 +1,4 @@
-"""Plan 20261215-ws-paper-accuracy-ws, Phase 0: MATH-500 task, generative per-doc gates, the accuracy
+"""MATH-500 task, generative per-doc gates, the accuracy
 report, and the suite's bare / run-name / log-samples options. CPU-only; the MATH-500 check needs the
 dataset (skipped offline).
 
@@ -134,7 +134,7 @@ def test_math500_answers_match_dataset():
 
 
 def test_math500_math_verify_uses_raw_boxed_gold():
-    """Phase 1 fix: plain and \\left answers score 1 (the subtasks' process_results scored them 0)."""
+    """Plain and \\left answers score 1 (the subtasks' process_results scored them 0)."""
     pytest.importorskip("math_verify")
     sys.path.insert(0, str(ROOT / "dlmeval/run/tasks/minerva_math"))
     try:
@@ -181,3 +181,19 @@ def test_report_latency_refuses_missing_run_root(tmp_path):
         report_latency.main(["--out", str(tmp_path / "out"), "--model", "m",
                              "--config", f"hf={tmp_path / 'hf'}", "--config", f"tc={tmp_path / 'tc_typo'}"])
     assert not (tmp_path / "out").exists()
+
+
+def test_table_marks_partial_coverage_apart_from_significance():
+    from dlmeval.report.accuracy import tables
+
+    base = {"model": "m", "task": "gsm8k", "acc": 0.8, "ci95": [0.7, 0.9], "n": 100, "mean_request_s": 1.0,
+            "secondary": None}
+    rows = [base | {"config": "hf"},
+            base | {"config": "sub", "n": 50, "paired": 50, "ref_n": 100, "mcnemar_p": 1.0, "mcnemar_p_holm": 1.0,
+                    "only_run_right": 0, "only_ref_right": 0, "identical_share": 1.0},
+            base | {"config": "sig", "paired": 100, "ref_n": 100, "mcnemar_p": 0.01, "mcnemar_p_holm": 0.02,
+                    "only_run_right": 0, "only_ref_right": 9, "identical_share": 0.5}]
+    row = next(ln for ln in tables({"ref": "hf", "alpha": 0.05, "comparisons": 2, "tasks": ["gsm8k"],
+                                    "rows": rows}).splitlines() if ln.startswith("| m | gsm8k |"))
+    hf, sub, sig = (c.strip() for c in row.split("|")[3:6])
+    assert hf.endswith(")") and sub.endswith(")†") and sig.endswith(")**")

@@ -71,7 +71,7 @@ def artifact_identity(art_dir: Path) -> dict:
             "library_sha256": artifact.sha256(lib) if lib.is_file() else None}
 
 
-def build_manifest(cfg: configs.Config, task: str, n, extra_args: str, allow_dirty: bool) -> dict:
+def build_manifest(cfg: configs.Config, task: str, n, extra_args: str, allow_dirty: bool, repeat: int = 0) -> dict:
     args = ",".join(x for x in (cfg.args, extra_args) if x)
     m = {
         "model": cfg.model, "preset": cfg.preset, "config": cfg.name, "backend": cfg.backend,
@@ -81,6 +81,8 @@ def build_manifest(cfg: configs.Config, task: str, n, extra_args: str, allow_dir
         "patchset_sha256": manifest.patchset_sha256(), "protocol_sha256": manifest.protocol_sha256(),
         **manifest.code_state(allow_dirty),
     }
+    if repeat:  # an independent repeat of a finished run (the protocol's repeats; a session's d = 0 rerun)
+        m["repeat"] = int(repeat)
     if cfg.build is not None:
         m["build"] = {"key": cfg.build.key, "export": list(cfg.build.export), "historical": cfg.build.historical,
                       **artifact_identity(paths.artifact(cfg.build.artifact))}
@@ -115,6 +117,7 @@ def main(argv=None) -> int:
     p.add_argument("--preset", default=None, help="default: this machine's ($DLMEVAL_PRESET)")
     p.add_argument("--args", default="", help="extra runner args, comma-separated (sweeps)")
     p.add_argument("--allow-dirty", action="store_true", help="run from uncommitted code (recorded)")
+    p.add_argument("--repeat", type=int, default=0, help="K > 0: the K-th repeat, a new run beside a finished one")
     p.add_argument("--max-slices", type=int, default=200)
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
@@ -132,7 +135,7 @@ def main(argv=None) -> int:
 
     failed = []
     for task in tasks:
-        m = build_manifest(cfg, task, n, a.args, a.allow_dirty)
+        m = build_manifest(cfg, task, n, a.args, a.allow_dirty, a.repeat)
         if a.dry_run:
             prior = manifest.find(a.model, preset, cfg.name, task, n, m)
             state = "new run" if prior is None else ("done: " if (prior / "done.json").exists() else "resume: ") + prior.name

@@ -5,7 +5,7 @@ dataflow_lower,finalize}_passes`), with one insertion: after FuseTIR and before 
 `ApplyDefaultSchedule`, `MetaScheduleApplyDatabase` schedules every kernel the per-model, per-host
 MetaSchedule database has a record for. ApplyDatabase marks those functions `tirx.is_scheduled`, so
 dlight schedules only the rest: the kernels whose shapes depend on the context length, which
-MetaSchedule cannot tune. No BYOC, no `dlm/compile` pass, no PassContext flags.
+MetaSchedule cannot tune. No BYOC, no workspace-specific pass, no PassContext flags.
 
 Tuning (`tune`) extracts the tasks of the fused module and tunes those with fully static shapes.
 """
@@ -22,8 +22,7 @@ def _backend(target):
     """The target's default-pipeline module (relax/backend/<backend>/pipeline.py), as
     `relax.pipeline.get_default_pipeline` picks it. Its stage functions are called directly:
     `relax.pipeline.dataflow_lower_passes` fails for CUDA and CPU because `backend.cuda` and
-    `backend.cpu_generic` don't export `dataflow_lower_passes` (upstream bug, recorded in
-    dlm/compile/ADJUSTMENTS.md)."""
+    `backend.cpu_generic` don't export `dataflow_lower_passes` (an upstream bug)."""
     import importlib  # noqa: PLC0415
 
     kind = target.kind.name
@@ -72,7 +71,7 @@ def bare_pipeline(target, db_dir: str | Path | None = None):
 def dispatch_attention(mod, target):
     """kv_attn="tir": relax.backend.DispatchAttention, the GPU split-KV /
     tiled attention kernels in place of the legalized relax.nn.attention(_bias). A TVM pass, not a
-    dlm/compile one; it runs before the bare pipeline (and before tuning: its kernels are
+    development workspace's; it runs before the bare pipeline (and before tuning: its kernels are
     `tirx.is_scheduled` and have symbolic KV lengths, so MetaSchedule leaves them). `min_ctas` from
     the target's device (presets.attention_min_ctas)."""
     from tvm import relax  # noqa: PLC0415
@@ -110,7 +109,7 @@ def offload_cublas(mod):
     """K1: the projection matmuls (one 2D operand: the projections and the
     LM head, with a fused bias where the pattern has one) partitioned to cuBLAS and code-generated,
     applied to the exported module before everything else. So tuning, kernel timing and the build
-    all see the same module. Upstream `cublas.*` patterns, with the dlm/compile guard that keeps
+    all see the same module. Upstream `cublas.*` patterns, with the guard that keeps
     batched x batched (attention) matmuls off cuBLAS. RunCodegen leaves the cuBLAS modules in
     `external_mods`, which tvm.compile links. Returns (module, number of partitions)."""
     from tvm import relax  # noqa: PLC0415

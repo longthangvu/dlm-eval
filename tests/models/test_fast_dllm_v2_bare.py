@@ -1,4 +1,4 @@
-"""Fast-dLLM v2's bare-TVM spec (plan 20261128, Phase 1) against the checkpoint's own modeling code:
+"""Fast-dLLM v2's bare-TVM spec against the checkpoint's own modeling code:
 a tiny random fp32 model of the pinned remote class runs its own `generate` (use_block_cache=True)
 once with the HF forward and once with the bare shim as `forward`. Every call's logits and the
 generated tokens must match. Prompts cover the three entry paths: no prefill (L < 32), prefill plus
@@ -161,7 +161,7 @@ def test_loglikelihood_forward_matches_hf(tiny, shim):
         torch.testing.assert_close(fwd(x).logits.float(), m(x).logits.float(), atol=2e-4, rtol=2e-4)
 
 
-# -- guessed windows (plan 20261212-ws-multistep-guess-verify, Phase 1) ----------------------------
+# -- guessed windows ----------------------------
 
 
 @pytest.mark.skipif("cuda" not in [d for d, _ in variants()], reason="segment kinds need the in-place cache (CUDA)")

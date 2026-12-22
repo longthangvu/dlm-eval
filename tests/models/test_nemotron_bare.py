@@ -1,4 +1,4 @@
-"""Nemotron-Labs-Diffusion's bare-TVM spec (plan 20261128, Phase 1) against the pinned remote modeling
+"""Nemotron-Labs-Diffusion's bare-TVM spec against the pinned remote modeling
 code: a tiny random fp32 model of the remote class (YaRN RoPE, GQA, head_dim != hidden / heads) runs
 its own `generate` (diffusion mode, causal context) once with the HF forward and once with the bare
 shim as `forward`. Every call's logits and the decoded tokens must match. The causal loglikelihood
@@ -115,7 +115,7 @@ def test_causal_loglikelihood_forward_matches_hf(tiny, shim):
 
 
 def test_guesses_are_opt_in_and_route(tiny):
-    """plan 20261212-ws-multistep-guess-verify: `block_m{d}` only with the adaptation; a segment call of
+    """`block_m{d}` only with the adaptation; a segment call of
     32-row states over a cache routes to it and never stores."""
     from dlmeval.models.nemotron_diffusion.bare import spec as bare_spec  # noqa: PLC0415
     from dlmeval.build.spec import Call, Route  # noqa: PLC0415

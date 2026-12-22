@@ -1,4 +1,4 @@
-"""CPU checks of the pieces plan 20261113 (HF-eager DLM baselines) adds to the harness:
+"""CPU checks of the HF-eager baseline pieces:
 budget allocation, the gate's --prefix / report modes, the MPS SDPA guard, the scoring rules,
 the GGUF Q/K un-permutation and the port registry.
 

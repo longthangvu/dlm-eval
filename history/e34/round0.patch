@@ -1,0 +1,478 @@
+diff --git a/dlmeval/build/spec.py b/dlmeval/build/spec.py
+index ad5a2f4..c418aa2 100644
+--- a/dlmeval/build/spec.py
++++ b/dlmeval/build/spec.py
+@@ -185,33 +185,8 @@ def segments_of(call: Call) -> list | None:
+     return call.kwargs.get(SEGMENTS)
+ 
+ 
+-# Built biases by (layout, rows, total, device): a loop repeats a layout within a block, so a bias is built
+-# and copied to the device once per block, not per call. The
+-# cached tensors are never written: consumers copy from them or pass them as read-only inputs.
+-_SEGMENT_BIAS: dict = {}
+-_SEGMENT_BIAS_MAX = 32
+-
+-
+-def _segment_layout(segs: list) -> tuple:
+-    def ranges(s, k):
+-        return tuple((int(a), int(b)) for a, b in s[k]) if k in s else None
+-    return tuple((int(s["rows"]), ranges(s, "past"), ranges(s, "call")) for s in segs)
+-
+-
+ def segment_bias(call: Call, rows: int, total: int):
+-    """The fp32 additive bias [1, 1, rows, total] of a segment call (see `SEGMENTS`). The same tensor is
+-    returned for the same layout, rows, total and device (built once; never to be written)."""
+-    key = (_segment_layout(segments_of(call)), int(rows), int(total), str(call.input_ids.device))
+-    bias = _SEGMENT_BIAS.get(key)
+-    if bias is None:
+-        bias = _build_segment_bias(call, rows, total)
+-        if len(_SEGMENT_BIAS) >= _SEGMENT_BIAS_MAX:
+-            _SEGMENT_BIAS.pop(next(iter(_SEGMENT_BIAS)))
+-        _SEGMENT_BIAS[key] = bias
+-    return bias
+-
+-
+-def _build_segment_bias(call: Call, rows: int, total: int):
++    """The fp32 additive bias [1, 1, rows, total] of a segment call (see `SEGMENTS`)."""
+     import torch  # noqa: PLC0415
+ 
+     segs = segments_of(call)
+diff --git a/dlmeval/models/fast_dllm_v2/multistep.py b/dlmeval/models/fast_dllm_v2/multistep.py
+index e9e7812..c2d42c4 100644
+--- a/dlmeval/models/fast_dllm_v2/multistep.py
++++ b/dlmeval/models/fast_dllm_v2/multistep.py
+@@ -29,49 +29,6 @@ import torch
+ from dlmeval.run import multistep_driver as driver
+ 
+ 
+-def prep_window(model, logits, top_p, temperature):
+-    """The vocabulary-wide part of the reference's window unmasking: (x_1, p of x_1)."""
+-    x_1, p_1t = model.sample_with_top_p(logits, top_p=top_p, temperature=temperature)
+-    return x_1, torch.squeeze(torch.gather(p_1t, dim=-1, index=torch.unsqueeze(x_1, -1)), -1)
+-
+-
+-def apply_window(state, pr, mask_id: int, threshold: float):
+-    """The reference's unmasking of one window state from prep_window(its logits), on the device (no sync):
+-    the same ops, with torch.where in place of the boolean-index assignment."""
+-    x_1, x1_p = pr
+-    mask_w = state == mask_id
+-    x1_p = torch.where(mask_w, x1_p, -torch.inf)
+-    unmask_idx = x1_p > threshold
+-    unmask_idx[torch.arange(x_1.shape[0], device=x_1.device), x1_p.argmax(dim=-1)] = True  # same rows, no H2D copy
+-    unmask_idx = unmask_idx & mask_w
+-    return torch.where(unmask_idx, x_1, state)
+-
+-
+-def stop_break_dev(x_t, prompt_length: int, stop_token: int, mask_id: int):
+-    """The reference's stop-token break as a 0-d bool tensor: a stop token after the prompt with no mask
+-    before the first one."""
+-    tail = x_t[0, prompt_length:]
+-    is_stop = tail == stop_token
+-    first = torch.argmax(is_stop.to(torch.int32))  # the first maximal value: the first stop token
+-    before = torch.arange(tail.shape[0], device=tail.device) < first
+-    return is_stop.any() & ~((tail == mask_id) & before).any()
+-
+-
+-def needs_windows(x_t, gs: list, start: int, end, prompt_length: int, stop_token: int, mask_id: int):
+-    """For window states gs (each [1, W]) at x_t[:, start:end]: whether the reference runs a forward on each, a
+-    [len(gs)] bool tensor, in one set of batched integer ops: a mask in the window and no stop-token break
+-    (stop_break_dev) on x_t with the window replaced."""
+-    win = torch.cat(gs, dim=0)
+-    x = x_t.expand(len(gs), -1).clone()
+-    x[:, start:end] = win
+-    tail = x[:, prompt_length:]
+-    is_stop = tail == stop_token
+-    first = torch.argmax(is_stop.to(torch.int32), dim=1)  # per row, the first maximal value: the first stop
+-    before = torch.arange(tail.shape[1], device=tail.device)[None] < first[:, None]
+-    stop = is_stop.any(dim=1) & ~((tail == mask_id) & before).any(dim=1)
+-    return (win == mask_id).any(dim=1) & ~stop
+-
+-
+ def _shift(logits):
+     return torch.cat([logits[:, :1, :], logits[:, :-1, :]], dim=1)
+ 
+@@ -107,12 +64,17 @@ def generate(model, input_ids, max_new_tokens: int, mask_id: int, threshold: flo
+             return bool((x_t[:, prompt_length:prompt_length + stop_token_idx] == mask_id).sum() == 0)
+         return False
+ 
+-    def prep(logits):  # the vocabulary-wide part of the transition: once per logits tensor
+-        return prep_window(model, logits, top_p, temperature)
+-
+-    def nxt(state, pr):  # the reference's unmasking of one window state, from prep(its window logits)
+-        return apply_window(state, pr, mask_id, threshold)
+-
++    def nxt(state, logits):  # the reference's unmasking of one window state from its window logits
++        mask_w = state == mask_id
++        x_1, p_1t = model.sample_with_top_p(logits, top_p=top_p, temperature=temperature)
++        x1_p = torch.squeeze(torch.gather(p_1t, dim=-1, index=torch.unsqueeze(x_1, -1)), -1)
++        x1_p = torch.where(mask_w, x1_p, -torch.inf)
++        unmask_idx = x1_p > threshold
++        unmask_idx[torch.arange(x_1.shape[0]), x1_p.argmax(dim=-1)] = True
++        unmask_idx = unmask_idx & mask_w
++        out = state.clone()
++        out[unmask_idx] = x_1[unmask_idx]
++        return out
+ 
+     kw = dict(use_cache=True, update_past_key_values=False, use_block_cache=True)
+     for block_idx in range(num_blocks):
+@@ -143,15 +105,15 @@ def generate(model, input_ids, max_new_tokens: int, mask_id: int, threshold: flo
+                 start = -block_size + small_block_start_idx
+                 end = None if block_size == small_block_end_idx else -block_size + small_block_end_idx
+                 a, b = small_block_start_idx, small_block_end_idx  # block-relative window
+-                stale = None  # prep() of the window logits of the forward that produced the window's state
++                stale = None  # the window logits of the forward that produced the window's state
+ 
+                 def with_window(g):
+                     y = x_t.clone()
+                     y[:, start:end] = g
+                     return y
+ 
+-                def needs_all(gs):  # the reference runs a forward on each window state: a [len(gs)] bool tensor
+-                    return needs_windows(x_t, gs, start, end, prompt_length, stop_token, mask_id)
++                def needs(g):  # the reference runs a forward on window state g
++                    return bool((g == mask_id).any()) and not stop_break(with_window(g), prompt_length)
+ 
+                 while True:
+                     mask_idx = x_t[:, -block_size:] == mask_id
+@@ -163,8 +125,8 @@ def generate(model, input_ids, max_new_tokens: int, mask_id: int, threshold: flo
+                     cur = x_t[:, start:end].clone()
+                     chain = []
+                     if guesses and stale is not None and past_key_values is not None:
+-                        chain = driver.chain_dev(cur, lambda g, k: nxt(g, stale), guesses,
+-                                                 carry_all=lambda gs: needs_all(gs) & (torch.cat(gs)[:, 0] != mask_id))
++                        chain = driver.chain(cur, lambda g, k: nxt(g, stale), guesses, needs_forward=needs,
++                                             guessable=lambda g: bool(g[0, 0] != mask_id))
+                     box = {"bc": block_past_key_values}
+                     # committed (cached) rows: the block's positions start here, as the plain calls' positions
+                     # (from the cache length). Not x_t.shape[1] - block_size: a prompt of exactly block_size
+@@ -205,16 +167,11 @@ def generate(model, input_ids, max_new_tokens: int, mask_id: int, threshold: flo
+ 
+                     logits, calls = driver.run_states(model, [cur, *chain], plain, batched)
+                     block_past_key_values = box["bc"]
+-                    # the reference's next call would run on reached[k - 1]: guess k is accepted while every
+-                    # guess before it was, reached[k - 1] needs a forward and equals it. All flags in one read.
+-                    preps = [prep(lg) for lg in logits]
+-                    reached = [nxt(cur, preps[0])] + [nxt(g, preps[k]) for k, g in enumerate(chain, start=1)]
+-                    m = 0
+-                    if chain:
+-                        prev = reached[:-1]
+-                        acc = needs_all(prev) & (torch.cat(chain) == torch.cat(prev)).all(dim=1)
+-                        m = driver.leading(driver.read(acc))
+-                    new, used = reached[m], preps[m]
++                    new, used, m = nxt(cur, logits[0]), logits[0], 0
++                    for k, g in enumerate(chain, start=1):  # the reference's next call would run on `new`
++                        if not needs(new) or not torch.equal(g, new):
++                            break
++                        new, used, m = nxt(g, logits[k]), logits[k], k
+                     if stats is not None:
+                         stats.add(len(chain), m, calls)
+                     x_t[:, start:end] = new
+diff --git a/dlmeval/models/nemotron_diffusion/multistep.py b/dlmeval/models/nemotron_diffusion/multistep.py
+index da2e111..354385f 100644
+--- a/dlmeval/models/nemotron_diffusion/multistep.py
++++ b/dlmeval/models/nemotron_diffusion/multistep.py
+@@ -23,44 +23,6 @@ def _ref(model):
+     return sys.modules[type(model).generate.__module__]
+ 
+ 
+-def prep_transfer(ref, logits):
+-    """The vocabulary-wide part of the checkpoint's `_get_transfer_index` at temperature 0:
+-    (x0 = argmax, x0_p = its softmax probability, the logits)."""
+-    x0 = torch.argmax(ref._add_gumbel_noise(logits, temperature=0.0), dim=-1)
+-    p = ref.F.softmax(logits, dim=-1)
+-    x0_p = torch.squeeze(torch.gather(p, dim=-1, index=torch.unsqueeze(x0, -1)), -1)
+-    return x0, x0_p, logits
+-
+-
+-def apply_transfer(state, pr, mask_id: int, threshold: float):
+-    """The rest of `_get_transfer_index` (threshold given) and the commit, from prep_transfer: the same
+-    topk over the masked positions' confidence (k = the masked count, read once), the first always kept,
+-    the others dropped below the threshold, as tensor ops instead of a per-position host loop."""
+-    x0, x0_p, _ = pr
+-    if state.shape[0] != 1:
+-        raise ValueError("nemotron multistep: batch 1 only")
+-    mask_index = state == mask_id
+-    x0 = torch.where(mask_index, x0, state)
+-    confidence = torch.where(mask_index, x0_p, -float("inf"))
+-    k = int(mask_index.sum())  # the reference's num_transfer_tokens (threshold set): topk needs it on the host
+-    _, select_index = torch.topk(confidence[0], k=k)
+-    keep = ~(confidence[0, select_index] < threshold)
+-    keep[:1] = True
+-    transfer_index = torch.zeros_like(x0, dtype=torch.bool)
+-    transfer_index[0] = transfer_index[0].scatter(0, select_index, keep)
+-    return torch.where(transfer_index, x0, state)
+-
+-
+-def eos_break_dev(block, eos_token_id, mask_id: int):
+-    """The reference's in-step EOS break as a 0-d bool tensor: some row has an EOS and no mask before it."""
+-    if eos_token_id is None:
+-        return torch.zeros((), dtype=torch.bool, device=block.device)
+-    eos_mask = block == eos_token_id
+-    after_eos = eos_mask.cumsum(dim=1).bool()
+-    mask_before = (block == mask_id) & ~after_eos
+-    return (eos_mask.any(dim=1) & ~mask_before.any(dim=1)).any()
+-
+-
+ def _set_diffusion_lm(model, val: bool) -> None:
+     for layer in model.encoder.layers:
+         if hasattr(layer.self_attn, "diffusion_lm"):
+@@ -93,8 +55,15 @@ def generate(model, prompt_ids: torch.Tensor, max_new_tokens: int, block_length:
+     _set_diffusion_lm(model, True)
+     next_token = torch.argmax(output.logits[:, -1, :], dim=-1, keepdim=True)
+ 
+-    def eos_dev(block):  # the reference's in-step EOS break, on a block state, as a 0-d bool tensor (no sync)
+-        return eos_break_dev(block, eos_token_id, mask_id)
++    def eos_break(block) -> bool:  # the reference's in-step EOS break, on a block state
++        if eos_token_id is None:
++            return False
++        eos_mask = block == eos_token_id
++        if not eos_mask.any(dim=1).any():
++            return False
++        after_eos = eos_mask.cumsum(dim=1).bool()
++        mask_before = (block == mask_id) & ~after_eos
++        return bool((eos_mask.any(dim=1) & ~mask_before.any(dim=1)).any())
+ 
+     for num_block in range(num_blocks):
+         mask_block = torch.full((B, block_length), mask_id, dtype=prompt_ids.dtype, device=prompt_ids.device)
+@@ -104,16 +73,14 @@ def generate(model, prompt_ids: torch.Tensor, max_new_tokens: int, block_length:
+         block_slice = slice(block_start, block_start + block_length)
+         num_transfer_tokens = ref._get_num_transfer_tokens(x_accum[:, block_slice] == mask_id, steps_per_block)
+ 
+-        def prep(logits):  # the vocabulary-wide part of the transition: once per logits tensor
+-            return prep_transfer(ref, logits)
+-
+-        def nxt(state, pr, i):  # the reference's transition (`_get_transfer_index`) from prep(logits)
+-            if threshold is None:  # the reference's own path (not the runner's case)
+-                mask_idx = state == mask_id
+-                x0, transfer_idx = ref._get_transfer_index(pr[2], 0.0, mask_idx, state,
+-                                                           num_transfer_tokens=num_transfer_tokens[:, i])
+-                return torch.where(transfer_idx, x0, state)
+-            return apply_transfer(state, pr, mask_id, threshold)
++        def nxt(state, logits, i):
++            mask_idx = state == mask_id
++            x0, transfer_idx = ref._get_transfer_index(logits, 0.0, mask_idx, state,
++                                                       num_transfer_tokens=num_transfer_tokens[:, i],
++                                                       threshold=threshold)
++            cur = state.clone()
++            cur[transfer_idx] = x0[transfer_idx]
++            return cur
+ 
+         def plain(state):
+             return model(state, past_key_values=past_key_values, use_cache=False).logits
+@@ -125,36 +92,29 @@ def generate(model, prompt_ids: torch.Tensor, max_new_tokens: int, block_length:
+                            dlm_segments=[{"rows": block_length}] * n).logits
+             return list(logits.split(block_length, dim=1))
+ 
+-        has_mask = lambda s: (s == mask_id).any()  # noqa: E731
+-        # a state needs the reference's next forward: a mask left and no EOS break (0-d bool tensors)
+-        needs = lambda s: has_mask(s) & ~eos_dev(s)  # noqa: E731
+-        i, stale = 0, None  # stale: prep() of the logits of the forward that produced the current state
++        # a state needs the reference's next forward: a mask left and no EOS break
++        needs = lambda s: bool((s == mask_id).any()) and not eos_break(s)  # noqa: E731
++        i, stale = 0, None  # stale: the logits of the forward that produced the current state
+         cur_x = x_accum[:, block_slice]
+-        masked = bool(has_mask(cur_x))
+-        while i < steps_per_block and masked:
++        while i < steps_per_block and bool((cur_x == mask_id).any()):
+             chain = []
+             if guesses and stale is not None:
+                 depth = min(guesses, steps_per_block - 1 - i)
+-                chain = driver.chain_dev(cur_x, lambda g, k: nxt(g, stale, i + k), depth, carry=needs)
++                chain = driver.chain(cur_x, lambda g, k: nxt(g, stale, i + k), depth, needs_forward=needs)
+             logits, calls = driver.run_states(model, [cur_x, *chain], plain, batched)
+             nfe += 1
+-            # reached[j]: the state after the real state's step and j accepted guesses. Guess k is accepted
+-            # while every guess before it was, reached[k - 1] has no EOS break, a mask, a step left, and equals
+-            # it. The flags, the EOS breaks and the masks are read in one sync.
+-            preps = [prep(lg) for lg in logits]
+-            reached = [nxt(cur_x, preps[0], i)] + [nxt(g, preps[k], i + k) for k, g in enumerate(chain, start=1)]
+-            c = len(chain)
+-            stops = [eos_dev(r) for r in reached]
+-            masks = [has_mask(r) for r in reached]
+-            acc = [~stops[k - 1] & masks[k - 1] & (g == reached[k - 1]).all() for k, g in enumerate(chain, start=1)]
+-            vals = driver.read(*acc, *stops, *masks)
+-            acc_v, stop_v, mask_v = vals[:c], vals[c:2 * c + 1], vals[2 * c + 1:]
+-            m = driver.leading([a and i + k < steps_per_block for k, a in enumerate(acc_v, start=1)])
+-            i += m + 1
+-            stop, masked = stop_v[m], mask_v[m]
++            new, used, m = nxt(cur_x, logits[0], i), logits[0], 0
++            i += 1
++            stop = eos_break(new)
++            for k, g in enumerate(chain, start=1):  # the reference's next forward would run on `new`
++                if stop or i >= steps_per_block or not bool((new == mask_id).any()) or not torch.equal(g, new):
++                    break
++                new, used, m = nxt(g, logits[k], i), logits[k], k
++                i += 1
++                stop = eos_break(new)
+             if stats is not None:
+-                stats.add(c, m, calls)
+-            cur_x, stale = reached[m], preps[m]
++                stats.add(len(chain), m, calls)
++            cur_x, stale = new, used
+             if stop:
+                 break
+         x_accum[:, block_slice] = cur_x
+diff --git a/dlmeval/models/sdar/decode.py b/dlmeval/models/sdar/decode.py
+index 3d843de..8c05b7b 100644
+--- a/dlmeval/models/sdar/decode.py
++++ b/dlmeval/models/sdar/decode.py
+@@ -71,22 +71,6 @@ def transition(cur_x, x0, x0_p, step, num_transfer_tokens, confidence_threshold,
+     return out
+ 
+ 
+-def transition_dev(cur_x, x0, x0_p, step, num_transfer_tokens, confidence_threshold, mask_id):
+-    """`transition` on the device, with no host sync: both branches
+-    (the high-confidence set and the same topk) are built and one is picked with torch.where; the commit is a
+-    torch.where. Same values as `transition`."""
+-    mask_index = (cur_x == mask_id)
+-    confidence = torch.where(mask_index, x0_p, -torch.inf)
+-    transfer_index = torch.zeros_like(x0, dtype=torch.bool)
+-    n = int(num_transfer_tokens[step])  # a host tensor: no device sync
+-    for j in range(confidence.shape[0]):
+-        high_conf_mask = confidence[j] > confidence_threshold
+-        _, idx = torch.topk(confidence[j], n)
+-        top = torch.zeros_like(high_conf_mask).scatter(0, idx, torch.ones_like(idx, dtype=torch.bool))
+-        transfer_index[j] = torch.where(high_conf_mask.sum() >= n, high_conf_mask, top)
+-    return torch.where(transfer_index, x0, cur_x)
+-
+-
+ @torch.no_grad()
+ def block_diffusion_generate(model, input_ids, mask_id, gen_length=128, block_length=4, denoising_steps=4,
+                              confidence_threshold=0.9, stopping_criteria_idx=None, merge_commit=False,
+@@ -186,7 +170,7 @@ def _guessed_block(model, cur_x, cur_attn_mask, cur_position_ids, past_key_value
+     from dlmeval.run import multistep_driver as driver  # noqa: PLC0415
+ 
+     def nxt(state, pred, step):
+-        return transition_dev(state, pred[0], pred[1], step, num_transfer_tokens, confidence_threshold, mask_id)
++        return transition(state, pred[0], pred[1], step, num_transfer_tokens, confidence_threshold, mask_id)
+ 
+     def plain(state):
+         return model(state, attention_mask=cur_attn_mask, position_ids=cur_position_ids,
+@@ -199,11 +183,10 @@ def _guessed_block(model, cur_x, cur_attn_mask, cur_position_ids, past_key_value
+                        dlm_segments=[{"rows": block_length}] * n).logits
+         return list(logits.split(block_length, dim=1))
+ 
+-    has_mask = lambda s: (s == mask_id).any()  # noqa: E731  (a 0-d bool tensor)
++    has_mask = lambda s: bool((s == mask_id).any())  # noqa: E731
+     step, stale = 0, None  # stale: the predictions of the forward that produced cur_x
+-    masked = bool(has_mask(cur_x))
+     while step <= denoising_steps:
+-        if not masked:
++        if not has_mask(cur_x):
+             if merge_commit and num_block + 1 < num_blocks:
+                 pending = cur_x.clone()
+             elif not merge_commit:
+@@ -219,25 +202,20 @@ def _guessed_block(model, cur_x, cur_attn_mask, cur_position_ids, past_key_value
+         else:
+             if stale is not None:
+                 depth = min(guesses, denoising_steps - step)
+-                chain = driver.chain_dev(cur_x, lambda g, k: nxt(g, stale, step + k), depth, carry=has_mask)
++                chain = driver.chain(cur_x, lambda g, k: nxt(g, stale, step + k), depth, needs_forward=has_mask)
+             logits, calls = driver.run_states(model, [cur_x, *chain], plain, batched)
+         nfe += 1
+         preds = [greedy_tokens(lg) for lg in logits]
+-        # reached[j]: the state after the real state's step and j accepted guesses. Guess k is accepted while
+-        # every guess before it was, a step is left, reached[k - 1] has a mask and equals it; one read for the
+-        # flags and the masks. Past the last step index no mask is left (the steps transfer the whole block),
+-        # so no guess there is accepted (the reference would index past num_transfer_tokens).
+-        c, last = len(chain), min(denoising_steps, len(num_transfer_tokens) - 1)
+-        reached = [nxt(cur_x, preds[0], step)] + [nxt(g, preds[k], step + k) if step + k <= last else g
+-                                                  for k, g in enumerate(chain, start=1)]
+-        masks = [has_mask(r) for r in reached]
+-        acc = [masks[k - 1] & (g == reached[k - 1]).all() for k, g in enumerate(chain, start=1)]
+-        vals = driver.read(*acc, *masks)
+-        m = driver.leading([a and step + k <= last for k, a in enumerate(vals[:c], start=1)])
++        new, used, m = nxt(cur_x, preds[0], step), preds[0], 0
++        step += 1
++        for k, g in enumerate(chain, start=1):  # the reference's next forward would run on `new`
++            if step > denoising_steps or not has_mask(new) or not torch.equal(g, new):
++                break
++            new, used, m = nxt(g, preds[k], step), preds[k], k
++            step += 1
+         if stats is not None:
+-            stats.add(c, m, calls)
+-        step += m + 1
+-        cur_x, stale, masked = reached[m], preds[m], vals[c + m]
++            stats.add(len(chain), m, calls)
++        cur_x, stale = new, used
+     return cur_x, nfe, pending
+ 
+ 
+diff --git a/dlmeval/run/bare_runner.py b/dlmeval/run/bare_runner.py
+index 49d3ec9..6992c26 100644
+--- a/dlmeval/run/bare_runner.py
++++ b/dlmeval/run/bare_runner.py
+@@ -201,7 +201,7 @@ class BareForward:
+         self.loaded, self.spec, self.torch_device = loaded, spec, torch_device
+         self.reuse_inputs = bool(reuse_inputs)
+         self._bufs: dict = {}  # (kind, rows) -> (ids, pos, arange, their TVM tensors); A1
+-        self._bias_bufs: dict = {}  # (kind, rows) -> [shape, bias buffer, its TVM tensor, last source]; A1
++        self._bias_bufs: dict = {}  # (kind, rows) -> (total, bias buffer, its TVM tensor); A1
+         self._kv_wrapped: dict = {}  # id(torch tensor) -> (tensor, TVM tensor), last call's past K/V; A1
+         self._from_dlpack = tvm_ffi.from_dlpack
+         import torch  # noqa: PLC0415
+@@ -304,13 +304,10 @@ class BareForward:
+         b = self._bias_bufs.get(key)
+         if b is None or b[0] != tuple(bias.shape):
+             buf = torch.empty(tuple(bias.shape), dtype=torch.float32, device=self._device)
+-            b = self._bias_bufs[key] = [tuple(bias.shape), buf, self._wrap(buf), None]
+-        _, buf, wrapped, src = b
++            b = self._bias_bufs[key] = (tuple(bias.shape), buf, self._wrap(buf))
++        _, buf, wrapped = b
+         self._last_bias[kind] = buf.data_ptr()
+-        if src is bias:  # the cached segment biases (spec.segment_bias) are never written: the same object
+-            return wrapped[0]  # holds the same values, which the buffer (and its TVM tensor) already hold
+         buf.copy_(bias)
+-        b[3] = bias  # kept alive, so its id can't be reused by another tensor
+         return self._sync(buf, wrapped)
+ 
+     def _kv_inputs(self, tensors: list) -> list:
+diff --git a/dlmeval/run/multistep_driver.py b/dlmeval/run/multistep_driver.py
+index e2fcf6f..139e766 100644
+--- a/dlmeval/run/multistep_driver.py
++++ b/dlmeval/run/multistep_driver.py
+@@ -25,44 +25,6 @@ def chain(state, advance: Callable, depth: int, needs_forward: Callable,
+     return out
+ 
+ 
+-def read(*flags) -> list[bool]:
+-    """Several 0-d bool tensors (or one 1-d bool tensor) to host bools in one device sync."""
+-    import torch  # noqa: PLC0415
+-
+-    if not flags:
+-        return []
+-    if len(flags) == 1 and flags[0].dim() == 1:  # already one bool tensor [n]
+-        return [bool(v) for v in flags[0].tolist()]
+-    return [bool(v) for v in torch.stack([f.reshape(()).to(torch.bool) for f in flags]).tolist()]
+-
+-
+-def leading(bools: list[bool]) -> int:
+-    """How many leading entries are True."""
+-    n = 0
+-    for b in bools:
+-        if not b:
+-            break
+-        n += 1
+-    return n
+-
+-
+-def chain_dev(state, advance: Callable, depth: int, carry: Callable | None = None,
+-              carry_all: Callable | None = None) -> list:
+-    """`chain` with one device sync: advance(g, k) builds the next state on the device (no sync), carry(g) is
+-    a 0-d bool tensor, True when g needs a forward and is guessable. All `depth` candidates are built, then
+-    the flags are read once and the chain is cut at the first False: the same guesses as `chain`. A
+-    candidate past the cut is pure work, dropped.
+-    `carry_all(states)` instead gives all the flags as one bool tensor [n] (batched flag ops: fewer launches)."""
+-    if depth <= 0:
+-        return []
+-    out, g = [], state
+-    for k in range(depth):
+-        g = advance(g, k)
+-        out.append(g)
+-    flags = [carry_all(out).reshape(-1)] if carry_all is not None else [carry(x) for x in out]
+-    return out[:leading(read(*flags))]
+-
+-
+ def accepted(chain_states: list, equal: Callable, reached) -> int:
+     """How many leading guesses the loop confirms: `reached(i)` is the real state after segment i
+     (i = 0 the real state's own segment), computed only as long as the previous guess matched."""

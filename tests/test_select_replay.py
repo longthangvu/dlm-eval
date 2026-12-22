@@ -135,7 +135,7 @@ def test_simulate_never_exceeds_logged_forwards(depth):
         assert 1 <= sim["forwards"] <= u.n
 
 
-# plan 20261212-ws-multistep-guess-verify, Phase 0: the shared chain, the exact rule, rows and width
+# the shared chain, the exact rule, rows and width
 
 
 def test_chain_stops_at_unguessable_and_at_no_mask():
@@ -198,7 +198,7 @@ def test_run_states_plain_batched_and_cap():
 
 
 def test_chain_dev_equals_chain_and_read():
-    """plan 20261214-ws-guessed-forward-host-cost: chain_dev cuts where chain stops (one read for all flags);
+    """chain_dev cuts where chain stops (one read for all flags);
     read/leading."""
     import torch
 
@@ -255,7 +255,7 @@ def test_hostcount_counts_top_level_ops_and_regions():
 
 
 def test_accept_eq_equals_old_acceptance():
-    """plan 20261215-ws-guessed-call-op-count: on chain_dev chains, accept_eq (equality only) gives the same
+    """On chain_dev chains, accept_eq (equality only) gives the same
     leading count as the old rule (reached[k - 1] needs a forward and equals the guess): carry is implied."""
     import torch
 

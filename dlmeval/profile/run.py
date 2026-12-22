@@ -1,7 +1,7 @@
 """Profiling driver: N task prompts through a model port, untraced, traced or counted.
 
     python -m dlmeval.profile.run sdar --backend bare --artifact-dir <artifact> --arg guesses=0 --task gsm8k \
-        --n 10 --max-new-tokens 256 --kind untraced|traced|count --out <DLMEVAL_OUT>/profile/<preset>/<config>/bare_gsm8k_256
+        --n 10 --max-new-tokens 256 --kind untraced|traced|count --out <DLMEVAL_OUT>/profile/<preset>/sdar/<config>/bare_gsm8k_256
 
 Backends: hf (the HF-eager reference) and bare (the same loop with the model call on a bare-TVM artifact).
 

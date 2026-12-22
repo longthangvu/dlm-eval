@@ -3,7 +3,8 @@
 Every file in this repository either is new or was copied, and possibly pruned, from the development
 workspace in which the evaluation was built. This file records the origin of each copied file. A
 "pruned" note means code paths that the evaluation does not use were removed. Behaviour on the kept
-paths is unchanged, and the equivalence checks in `docs/07_full_runs.md` show it.
+paths is unchanged: the tests in `tests/` and the selector's freeze check (`scripts/04_calibrate.sh check`)
+check it.
 
 ## TVM
 
@@ -25,7 +26,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | File | Source (workspace path) | Notes |
 |---|---|---|
 | `dlmeval/artifact.py` | `harness/artifact.py` | paths from dlmeval.paths |
-| `dlmeval/bench/attention.py` | `harness/bench/attention.py` | copied |
+| `dlmeval/bench/attention.py` | `harness/bench/attention.py` | pruned: no LLaDA shapes |
 | `dlmeval/bench/hostops.py` | `harness/bench/hostops.py` | copied |
 | `dlmeval/bench/shape_invariance.py` | `harness/bench/shape_invariance.py` | copied |
 | `dlmeval/build/export.py` | `harness/bare/export.py` | pruned: kept flags only; artifacts named by --name; no cross builds |
@@ -67,7 +68,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/profile/counter.py` | `harness/profile/counter.py` | copied |
 | `dlmeval/profile/gpu_total.py` | `harness/profile/gpu_total.py` | copied |
 | `dlmeval/profile/hooks.py` | `harness/profile/hooks.py` | past_len moved to dlmeval/cache.py |
-| `dlmeval/profile/hostcount.py` | `harness/multistep/hostcount.py` | `tvm_commit` from `dlmeval.presets.provenance()` |
+| `dlmeval/profile/hostcount.py` | `harness/multistep/hostcount.py` | `tvm_commit` from `dlmeval.presets.provenance()`; `code_commit`; works on loops without `chain_dev` (history/e34 round 0); never overwrites `--out` |
 | `dlmeval/profile/kernel_classes.py` | `harness/profile/kernel_classes.py` | copied |
 | `dlmeval/profile/ledger.py` | `harness/profile/ledger.py` | copied |
 | `dlmeval/profile/lm_scale.py` | `harness/profile/lm_scale.py` | copied |
@@ -78,7 +79,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/profile/roofline.py` | `harness/profile/roofline.py` | copied |
 | `dlmeval/profile/run.py` | `harness/profile/run.py` | pruned: backends `hf` and `bare` only (no Relax-VM `tvm`) |
 | `dlmeval/profile/xctrace_parse.py` | `harness/profile/xctrace_parse.py` | copied |
-| `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | `task_dir` also finds new run ids |
+| `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | `task_dir` also finds new run ids and prefers the run covering the most documents; `@preset/config` roots; identical responses over the documents both ran; partial coverage marked apart from significance |
 | `dlmeval/report/gate.py` | `harness/eval/gate.py` | copied |
 | `dlmeval/report/latency.py` | `harness/eval/report_latency.py` | copied |
 | `dlmeval/report/rescore.py` | `harness/eval/rescore.py` | copied |
@@ -88,7 +89,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/run/records.py` | `harness/eval/records.py` | copied |
 | `dlmeval/run/runner.py` | `harness/eval/runner.py` | copied |
 | `dlmeval/run/scoring.py` | `harness/eval/scoring.py` | copied |
-| `dlmeval/run/suite.py` | `harness/eval/suite.py` | rewritten: configurations, run ids and manifests |
+| `dlmeval/run/suite.py` | `harness/eval/suite.py` | rewritten: configurations, run ids and manifests; `--repeat` |
 | `dlmeval/select/compile_cost.py` | `harness/costmodel/compile_cost.py` | copied |
 | `dlmeval/select/configure.py` | `harness/costmodel/configure.py` | pruned: modes cost, argmax_g, gpu_only, host_width, fixed:tir (no rule10, default_graphs, fixed:sys); inputs from data/selector; no export or gate step (configs/<model>.toml holds the builds); output names the matching configuration |
 | `dlmeval/select/estimate.py` | `harness/costmodel/estimate.py` | copied |
@@ -138,3 +139,11 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `docs/06_analysis.md` | new | the profiling ledger: parser interface, cells, cell -> category table |
 | `dlmeval/paper/motivation.py`, `dlmeval/paper/hardware.py`, `dlmeval/paper/snapshot.py` | `paper/gen/{motivation,hardware,snapshot}.py` | `--paper-dir` (required; the workspace runs them with `../paper`); snapshot records sources via dlmeval.paths |
 | `dlmeval/paper/principles/{lib,analyze,figures,peaks_check}.py` | `results/report/20261220_principles/*.py` | inputs from DLMEVAL_HISTORY and data/selector; `--out` |
+| `dlmeval/steps.py`, `dlmeval/full.py`, `configs/runs.toml` | new | one measurement step per kind (resumable); the final evaluation's run list and its expansion per preset |
+| `dlmeval/smoke.py` | new | the environment and a short B2 / B4 decode, comparable across machines |
+| `dlmeval/report/all.py` | new | every report in one directory; `--paper-dir` snapshots and figures |
+| `configs/history.toml` | new | the development names of the published B0–B2 runs, and the peaks files the published ledgers used |
+| `history/e34/round1.patch`, `round0.patch` | the reverse of workspace commits `86dda77` and `33d636e` (non-test parts), re-based on these files | stacked: round1 on this tree, round0 on round1 |
+| `history/e34/{copy.sh,hostcount.sh,README.md}` | new | the E3.4 loop rounds as patched copies |
+| `scripts/00_smoke.sh`, `03_build.sh`, `04_calibrate.sh`, `05_run.sh`, `06_report.sh`, `07_full.sh`, `_env.sh` | new | one script per stage |
+| `docs/00`–`05`, `07`, `specialized_baselines.md` | new | |

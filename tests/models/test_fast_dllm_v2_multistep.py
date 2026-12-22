@@ -1,4 +1,4 @@
-"""Fast-dLLM v2's loop with guessed windows (multistep.py, plan 20261212-ws-multistep-guess-verify) on
+"""Fast-dLLM v2's loop with guessed windows (multistep.py) on
 a tiny random fp32 model: the checkpoint's `generate` tokens at every depth, its forwards at d = 0, and
 each accepted guess saving exactly one forward. HF eager emulates segments as separate calls; a bare
 build with `guesses:3` runs them as segment calls (CUDA)."""
@@ -79,7 +79,7 @@ def test_segment_calls_match_generate(tiny):
     fwd = BareForward(loaded, sp, DEV)
     hf_forward, accepted = tiny.forward, 0
     try:
-        for n in (32, 40, 64):  # 32: the uncached block-sized prompt (IFEval request 109, plan 20261215-ws-paper-accuracy-ws)
+        for n in (32, 40, 64):  # 32: the uncached block-sized prompt (IFEval request 109)
             prompt = _prompt(n)
             with torch.no_grad():
                 ref = tiny.generate(prompt.clone(), use_block_cache=True, **GEN)
@@ -99,7 +99,7 @@ def test_segment_calls_match_generate(tiny):
     assert fwd.kv.fallback_copies == 0
 
 
-def _nxt_ref(model, state, logits, mask_id, threshold):  # multistep.py's nxt before plan 20261214 (the reference's)
+def _nxt_ref(model, state, logits, mask_id, threshold):  # multistep.py's earlier nxt (the reference's)
     mask_w = state == mask_id
     x_1, p_1t = model.sample_with_top_p(logits, top_p=0.95, temperature=0.0)
     x1_p = torch.squeeze(torch.gather(p_1t, dim=-1, index=torch.unsqueeze(x_1, -1)), -1)
@@ -121,7 +121,7 @@ def _stop_ref(x_t, prompt_length):  # the reference's stop-token break
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_device_transition_and_stop_equal_reference(tiny, dtype):
-    """plan 20261214-ws-guessed-forward-host-cost: apply_window(prep_window(logits)) equals the old nxt, and
+    """apply_window(prep_window(logits)) equals the old nxt, and
     stop_break_dev the reference's break, on random states (bf16: many tied probabilities)."""
     from dlmeval.models.fast_dllm_v2.multistep import apply_window, needs_windows, prep_window, stop_break_dev
 
@@ -158,7 +158,7 @@ def test_device_transition_and_stop_equal_reference(tiny, dtype):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_batched_prep_and_apply_equal_per_candidate(tiny, dtype):
-    """plan 20261215-ws-guessed-call-op-count: prep_window / apply_window over candidates stacked on dim 0
+    """prep_window / apply_window over candidates stacked on dim 0
     equal them one candidate at a time, bitwise (bf16: ties; all-masked and no-mask rows)."""
     from dlmeval.models.fast_dllm_v2.multistep import apply_window, prep_window
 

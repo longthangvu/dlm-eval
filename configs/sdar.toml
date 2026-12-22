@@ -84,6 +84,12 @@ build = "chain_fix1"
 args = "reuse_inputs=True"
 m4 = false
 
+[configs.nofold_d2]
+backend = "bare"
+note = "E3.2: the fold off at d = 2, graphs off, on the fold build (ws: the grid cell grid_nofold_tw_d2_none)"
+orin = { build = "sel_tw", args = "reuse_inputs=True,guesses=2,graph_kinds=none" }
+m4 = { build = "sel", args = "reuse_inputs=True,guesses=2" }
+
 # ---- the measured configuration grid (scripts/04_calibrate.sh; oracle and regret) --------------
 # <build>:<d>:<graph set> as in the selector: tw = sel_tw (graph set chosen at run time; none = nothing
 # graphed whole), ng = sel_ng, pl = sel (m4; Nemotron d <= 1 on sel_g1). nofold: SDAR's fold off on its

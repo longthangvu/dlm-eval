@@ -235,7 +235,7 @@ def test_port_method_attn_core_suppresses_the_inner_sdpa_range():
 
 
 def test_nsys_kernels_inside_attn_core_are_attention(tmp_path):
-    """HF eager / masked SDPA: the core's matmuls are attention, not gemm (plan 20261205 Phase 3)."""
+    """HF eager / masked SDPA: the core's matmuls are attention, not gemm."""
     p = tmp_path / "t.sqlite"
     _fake_nsys(str(p))
     c, ms = sqlite3.connect(str(p)), 1_000_000
@@ -386,13 +386,13 @@ def test_long_prompts_pad_with_whole_shots_to_the_target(monkeypatch):
 
 
 def test_tvm_generated_attention_kernels_are_attention():
-    # the unfused whole-prompt attention of the callback artifact (validation 20261124-ws-long-context-ws)
+    # the unfused whole-prompt attention of the callback artifact
     for name in ("fused_matmul_multiply8_add3_kernel", "fused_matmul1_cast5_kernel", "softmax_kernel"):
         assert kernel_classes.classify(name) == "attention", name
     # cuBLAS / torch kernels keep their classes
     assert kernel_classes.classify("ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_64x4_tn") == "gemm"
     assert kernel_classes.classify("void at::native::(anonymous namespace)::cunn_SoftMaxForward<4>") == "other"
-    assert kernel_classes.classify("fused_add_rms_norm_kernel") == "elementwise"  # plan 20261205: named, not unclassified
+    assert kernel_classes.classify("fused_add_rms_norm_kernel") == "elementwise"  # named, not unclassified
 
 
 def test_prefill_column_names_tvm_prefill_paths():
@@ -645,7 +645,7 @@ def test_lm_ratio_uses_best_width_and_never_exceeds_one():
     assert lm_ratio(None, "m", 8, 32) == 0.25
 
 
-# --- ledger and roofline (plan 20261205 Phase 0) ---
+# --- ledger and roofline ---
 
 PEAKS = {"bw_GBps": 100.0, "gemm_TFLOPs": 10.0}
 QWEN = {"hidden_size": 64, "num_layers": 2, "num_heads": 4, "num_kv_heads": 2, "head_dim": 16,
@@ -995,7 +995,7 @@ def test_mps_op_intervals_only_for_hf_mps_traced(monkeypatch):
 
 
 def test_mps_op_names_are_classed_after_their_suffixes():
-    """validation 20261205-m4-ledger-p2b-metal-cb-m4: MPS kernels carry dtype / layout suffixes."""
+    """MPS kernels carry dtype / layout suffixes."""
     from dlmeval.profile.kernel_classes import aten_base, classify
 
     assert aten_base("aten::mul_strided_float_float") == "mul"
@@ -1056,7 +1056,7 @@ def test_analyze_ledger_skips_requests_outside_a_traced_subset():
 
 
 def test_analyze_walls_only_config_without_a_traced_run(tmp_path):
-    # HF on m4 (plan 20261205 Phase 3): untraced + count only; walls and the token check, no ledger
+    # HF on m4: untraced + count only; walls and the token check, no ledger
     cfg = tmp_path / "m" / "hf_gsm8k_256"
     for kind, shas in (("untraced", ("a", "b")), ("count", ("a", "c"))):
         d = cfg / kind
@@ -1075,7 +1075,7 @@ def test_analyze_walls_only_config_without_a_traced_run(tmp_path):
 
 
 def test_ledger_read_rows_and_logits_rows():
-    """Plan 20261208, Phase 5 fix 2: a kind in ModelPort.last_row_read reads its last row besides the
+    """A kind in ModelPort.last_row_read reads its last row besides the
     masked ones; the count run records the logits' rows (1 for a `<kind>_last` call), from the shape."""
     import types  # noqa: PLC0415
 

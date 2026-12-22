@@ -335,11 +335,11 @@ def normalize_final_answer(final_answer: str) -> str:
     return final_answer
 
 
-# MATH-500 (minerva_math500_local; plan 20261215-ws-paper-accuracy-ws). The prompt and exact_match are
+# MATH-500 (minerva_math500_local). The prompt and exact_match are
 # the subtasks' own. math_verify differs: process_results above verifies against the *normalized*
 # gold, without math delimiters. math_verify then fails to parse plain answers ("p - q"), and
 # normalize_final_answer strips unit-like substrings ("\left(" -> "\le("), so correct answers score 0
-# (Phase 1 smoke, 2026-12-15). Here the gold is the dataset's own `answer`, wrapped in \boxed{}.
+# (seen in a smoke run, 2026-12-15). Here the gold is the dataset's own `answer`, wrapped in \boxed{}.
 def process_docs_500(dataset: datasets.Dataset) -> datasets.Dataset:
     def _process_doc(doc: dict) -> dict:
         return {

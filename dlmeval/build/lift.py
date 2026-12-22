@@ -3,7 +3,7 @@
     python -m dlmeval.build.export sdar --host ws --lift-params --suffix _k0
 
 `nn.Linear` emits `matmul(x, permute_dims(W))`, and FuseOps leaves the `permute_dims` as its own
-kernel, so every call copies every weight (57–77% of a bare step on ws, Phase 3). TVM's own
+kernel, so every call copies every weight (57–77% of a bare step on ws). TVM's own
 `relax.transform.LiftTransformParams` moves every binding that depends only on the parameters into a
 `transform_params` function; `BundleModelParams` packs the remaining parameters back into one tuple,
 so the artifact layout and the bare runner do not change. The export runs `transform_params` once on

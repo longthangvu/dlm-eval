@@ -404,7 +404,7 @@ def costs(pairs: list[dict], ROOT: pathlib.Path) -> dict:
            "m4": {"exports_s": None, "benches_s": None, "nemotron_g1_export_s": float(re.search(
                       r"([\d.]+) real", (ROOT / "logs/m4/costmodel/m4_export_nemotron_g1.log").read_text(encoding="utf-8"))[1]), "policy_s": (t[1] - t[0]).total_seconds(),
                   "source": ["logs/m4/costmodel/m4_policy.log", "logs/m4/costmodel/m4_export_nemotron_g1.log"],
-                  "note": "the kind benches were not timed; the g3 exports predate this plan"}}
+                  "note": "the kind benches were not timed; the g3 exports predate export timing"}}
     for h in HOSTS:
         ps = [p for p in pairs if p["host"] == h]
         if ps:

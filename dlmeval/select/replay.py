@@ -156,8 +156,8 @@ def simulate(u: Unit, depth: int, policy, meta: dict, mask_id: int, guessable=No
     """Forwards the unit takes with `depth` guesses per forward, the accepted guesses per forward, and
     each forward's (kind, carried guesses): the kind is the real state's, the carried count is the
     chain the loop would build (it doesn't know where the unit ends), acceptance stops at the unit's
-    last forward. `trace` has (kind, carried, j) per forward, j the index of the state it runs on
-   ."""
+    last forward. `trace` has (kind, carried, j) per forward, j the index of the state it runs on (the
+    workload's per-forward context)."""
     forwards, j, accepted, tried, shapes, trace = 0, 0, [], 0, [], []
     while j < u.n:
         forwards += 1

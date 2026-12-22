@@ -45,7 +45,7 @@ def current() -> str:
     """This machine's preset."""
     name = os.environ.get("DLMEVAL_PRESET") or os.environ.get("DLM_HOST_PRESET")
     if not name:
-        raise SystemExit("no preset: set DLMEVAL_PRESET (one of " + ", ".join(names()) + ") or rerun scripts/01_setup.sh")
+        raise SystemExit("no preset: set DLMEVAL_PRESET (one of " + ", ".join(names()) + ") or rerun scripts/01_setup.sh with DLMEVAL_PRESET set")
     get(name)
     return name
 
@@ -130,7 +130,11 @@ def tvm_dir() -> Path | None:
 
 
 def code_commit() -> str:
-    """This repository's commit (+ " (dirty)")."""
+    """This repository's commit (+ " (dirty)"). A derived copy (history/e34/copy.sh) has no history of its
+    own: its SOURCE file names the commit and the patches it was made from."""
+    source = paths.REPO / "SOURCE"
+    if source.is_file():
+        return source.read_text(encoding="utf-8").strip()
     sha = _git(paths.REPO, "rev-parse", "--short=12", "HEAD")
     if sha == "unknown":
         return sha

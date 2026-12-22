@@ -1,5 +1,4 @@
-"""Nemotron-Labs-Diffusion's loop with guessed states (multistep.py, plan
-20261212-ws-multistep-guess-verify) on a tiny random fp32 model: the checkpoint's `generate` tokens
+"""Nemotron-Labs-Diffusion's loop with guessed states (multistep.py) on a tiny random fp32 model: the checkpoint's `generate` tokens
 and nfe at d = 0, its tokens at every depth, and each accepted guess saving exactly one forward. HF
 eager emulates segments as separate calls; a bare build with `guesses:3` runs them as segment calls."""
 
@@ -76,7 +75,7 @@ def test_segment_calls_match_generate(tiny):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_device_transfer_and_eos_equal_reference(tiny, dtype):
-    """plan 20261214-ws-guessed-forward-host-cost: apply_transfer(prep_transfer(logits)) equals the checkpoint's
+    """apply_transfer(prep_transfer(logits)) equals the checkpoint's
     `_get_transfer_index` and commit, and eos_break_dev its EOS break, on random states (bf16: ties)."""
     import sys
 
@@ -117,7 +116,7 @@ def test_device_transfer_and_eos_equal_reference(tiny, dtype):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_batched_prep_and_eos_equal_per_candidate(tiny, dtype):
-    """plan 20261215-ws-guessed-call-op-count: prep_transfer over stacked logits and eos_break_rows equal
+    """prep_transfer over stacked logits and eos_break_rows equal
     prep_transfer / eos_break_dev one candidate at a time, bitwise (bf16: ties)."""
     import sys
 

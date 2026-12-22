@@ -270,7 +270,7 @@ class HFRunner(Runner):
             torch.cuda.synchronize()
 
     # MPS: the caching allocator keeps blocks for every new tensor shape and never returns them, so a
-    # long task's process footprint only grows (m4 Phase 5: MMLU to 12.8-19.4 GiB, watchdog kills).
+    # long task's process footprint only grows (on m4, MMLU grew to 12.8-19.4 GiB and the watchdog killed it).
     # The cache is emptied after every MPS_EMPTY_CACHE_EVERY requests, and the driver allocation is
     # sampled there for a peak figure.
     MPS_EMPTY_CACHE_EVERY = 8

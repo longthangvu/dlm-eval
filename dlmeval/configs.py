@@ -88,12 +88,21 @@ def _resolve_named(model: str, preset: str, name: str) -> dict | None:
     common = {k: v for k, v in c.items() if not isinstance(v, (dict, bool)) or k == "inductor"}
     backend_key = presets.backend(preset)
     over = c.get(preset) or c.get(backend_key) or {}
-    if c["backend"] == "bare" and "build" not in {**common, **over}:
-        return None
-    return {**common, **over}
+    merged = {**common, **over}
+    if c["backend"] == "bare" and merged.get("build") not in load(model).get("builds", {}).get(preset, {}):
+        return None  # no build for this preset (a generic or new preset before its [builds.<preset>] exists)
+    return merged
 
 
 def resolve(model: str, preset: str, name: str) -> Config:
+    """`name` may carry a variant tag, `<name>@<tag>`: the same configuration, run from a derived copy of this
+    repository (history/e34: `B4@round1`) or in its own session (`B4@current`). Its runs are kept apart."""
+    base, sep, tag = name.partition("@")
+    if sep:
+        if not tag.replace("_", "").isalnum():
+            raise SystemExit(f"{name}: a variant tag is letters, digits and _")
+        c = resolve(model, preset, base)
+        return dataclasses.replace(c, name=name, note=f"{c.note} [variant {tag}]")
     p = presets.get(preset)
     device = p.get("device", "cuda:0")
     if name.startswith("grid_"):
@@ -112,12 +121,28 @@ def resolve(model: str, preset: str, name: str) -> Config:
                   inductor=bool(c.get("inductor")), note=c.get("note", ""))
 
 
+def grid_equivalent(model: str, preset: str, name: str) -> str | None:
+    """The grid cell that runs exactly what the named bare configuration `name` runs (the same build and the
+    same runner arguments), if there is one: c0, B3 and B4 are grid cells under another name."""
+    if name.startswith("grid_"):
+        return name
+    c = _resolve_named(model, preset, name)
+    if c is None or c["backend"] != "bare":
+        return None
+    art, args = builds(model, preset)[c["build"]].artifact, set(filter(None, c.get("args", "").split(",")))
+    for cell in load(model).get("grid", {}).get(preset, []):
+        n, build, cell_args = _cell(model, preset, cell)
+        if builds(model, preset)[build].artifact == art and set(cell_args.split(",")) == args:
+            return n
+    return None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", choices=MODELS)
     ap.add_argument("--preset", default=None)
     ap.add_argument("config", nargs="?")
-    a = ap.parse_args(argv)
+    a = ap.parse_intermixed_args(argv)
     preset = a.preset or presets.current()
     for n in ([a.config] if a.config else names(a.model, preset)):
         c = resolve(a.model, preset, n)

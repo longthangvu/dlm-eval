@@ -1,4 +1,4 @@
-"""The Phase 4 reports: saturation, configuration cost, ablations, remaining cost, and their shared helpers."""
+"""The reports: saturation, configuration cost, ablations, remaining cost, and their shared helpers."""
 
 from __future__ import annotations
 

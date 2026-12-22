@@ -1,0 +1,38 @@
+# Historical runs a configuration has, for pairing and reports (dlmeval.report.runs). Read only; used only
+# where DLMEVAL_HISTORY is set (the development workspace's results/).
+#
+# Paths are relative to the model's historical base, <HISTORY>/<model>/ws on ws and
+# <HISTORY>/<preset>/<model>/<preset> on a device. The named bare configurations (c0, B3, B4) need no entry:
+# each is the grid cell with the same build and runner arguments, and a grid cell's runs are the development
+# grid's p6_/p7_ directories (dlmeval.report.runs.historical_roots).
+#
+# B2 on orin is the graphed generic build (paper_tir_cg); the no-graph paper_tir is not a configuration here.
+# paper_sys (the 4D layers at each host's width, graph set `block`) is a different executable from B4 and is
+# cited only as historical.
+
+[ws]
+B0 = "paper_hf"
+B1 = "paper_tc_dyn"
+B2 = "paper_tir"
+
+[orin]
+B0 = "paper_hf"
+B1 = "paper_tc_dyn"
+B2 = "paper_tir_cg"
+
+[m4]
+B0 = "paper_hf"
+B1 = "paper_tc_auto"
+B2 = "paper_tir"
+
+# Per-model entries win over the preset's.
+[m4.nemotron_diffusion]
+B3 = "nd_g3_d3"   # the g3 build at d = 3 on the calibration tasks
+
+# The achievable peaks a new ledger analysis uses (dlmeval.profile.analyze --peaks: the roofline floor columns), relative
+# to <HISTORY>: the files configs/hardware.toml's calibrated tier cites. A new <OUT>/peaks/peaks_<preset>.json
+# (dlmeval.profile.peaks) wins.
+[peaks]
+ws = "report/20261207_ledger/peaks_ws.json"
+orin = "report/20261207_ledger/peaks_orin.json"
+m4 = "report/20261207_ledger/peaks_m4.json"

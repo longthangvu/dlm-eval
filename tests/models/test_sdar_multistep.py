@@ -1,4 +1,4 @@
-"""SDAR's loop with guessed states (decode._guessed_block, plan 20261212-ws-multistep-guess-verify) on a
+"""SDAR's loop with guessed states (decode._guessed_block) on a
 tiny random fp32 model: the reference loop's tokens and nfe at d = 0 (with and without the fold), its
 tokens at every depth, and each accepted guess saving exactly one forward. HF eager emulates segments
 as separate calls; a bare fold build with `guesses:3` runs them as segment calls (CUDA)."""
@@ -70,7 +70,7 @@ def test_segment_calls_match_reference(tiny):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_transition_dev_equals_transition(dtype):
-    """plan 20261214-ws-guessed-forward-host-cost: transition_dev equals transition on random states, both
+    """transition_dev equals transition on random states, both
     branches (enough high-confidence tokens or the topk), ties included (bf16)."""
     from dlmeval.models.sdar.decode import get_num_transfer_tokens, greedy_tokens, transition, transition_dev
 
@@ -92,7 +92,7 @@ def test_transition_dev_equals_transition(dtype):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_transition_rows_equals_per_row(dtype):
-    """plan 20261215-ws-guessed-call-op-count: transition_rows over stacked candidates, mixed transfer counts,
+    """transition_rows over stacked candidates, mixed transfer counts,
     equals transition one row at a time, bitwise (bf16: ties); greedy_tokens batched equals per row."""
     from dlmeval.models.sdar.decode import greedy_tokens, transition, transition_rows
 

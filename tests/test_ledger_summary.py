@@ -1,4 +1,4 @@
-"""The profiling ledger (Phase 5): the trace parsers' window interface on historical traces, and the ledger summary
+"""The profiling ledger: the trace parsers' window interface on historical traces, and the ledger summary
 that the remaining-cost report reads."""
 
 from __future__ import annotations

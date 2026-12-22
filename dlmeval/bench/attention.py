@@ -1,7 +1,7 @@
 """Attention microbenchmark: one attention call per shape, the TVM stack's
 attention against torch SDPA, on this host.
 
-    python -m dlmeval.bench.attention --host ws --models fast_dllm_v2,sdar,nemotron_diffusion,llada
+    python -m dlmeval.bench.attention --host ws --models fast_dllm_v2,sdar,nemotron_diffusion
     python -m dlmeval.bench.attention --host orin --models fast_dllm_v2,sdar,nemotron_diffusion
     python -m dlmeval.bench.attention --host ws --models sdar --quick          # a few shapes
 
@@ -11,8 +11,8 @@ Implementations (`impl`):
     symbolic length, so the stack has no MetaSchedule record for them). Step kinds read C1's
     seq-major buffer through the same slice + transpose copy; masked steps build `_causal_bias`.
   - `op`: the stack's `kv_attn="op"`: `relax.nn.attention(_bias)` in BSNH over views
-    of the buffer, causal as `causal_mask="BottomRight"`, lowered however this TVM lowers it (Phase 1:
-    the generic legalization; Phase 2: DispatchAttention's kernels).
+    of the buffer, causal as `causal_mask="BottomRight"`, lowered however this TVM lowers it (the generic
+    legalization, or DispatchAttention's kernels).
   - `tir`: `op` with `relax.backend.DispatchAttention` applied first: the
     split-KV kernel for few-row windows, the tiled kernel for prefill. TVM's default CUDA pipeline
     runs that pass itself (`dlm/attn-dispatch`), so on CUDA `op` and `tir` build the same kernels;
@@ -28,7 +28,7 @@ Cases per model (the masks its stack kinds use):
     bias (the finished block's B rows do not see the next block's B rows). Compare with `step` at the
     same rows (no mask): the difference is the cost of reading the bias;
   - `prefill`: seq `--seq`, mask = the model's prefill mask (explicit block-causal bias for
-    Fast-dLLM v2 and SDAR, causal for Nemotron, none for LLaDA).
+    Fast-dLLM v2 and SDAR, causal for Nemotron).
 
 Timing: TVM `time_evaluator` and torch device events (MPS: synchronize), median over `--repeat`
 runs of `--number` calls after warm-up. A TVM case whose single probe call takes longer than
@@ -53,8 +53,8 @@ from dlmeval import presets
 ROWS = (1, 4, 8, 16, 32, 64)
 KV = (256, 1024, 2048, 4096, 8192)
 SEQ = (256, 1024, 2048, 4096)
-PREFILL_MASK = {"fast_dllm_v2": "bias", "sdar": "bias", "nemotron_diffusion": "causal", "llada": "none"}
-BLOCK = {"fast_dllm_v2": 32, "sdar": 4, "nemotron_diffusion": 32, "llada": 32}  # bias block (block-causal)
+PREFILL_MASK = {"fast_dllm_v2": "bias", "sdar": "bias", "nemotron_diffusion": "causal"}
+BLOCK = {"fast_dllm_v2": 32, "sdar": 4, "nemotron_diffusion": 32}  # bias block (block-causal)
 COMMIT_ROWS = {"nemotron_diffusion": 32}
 
 

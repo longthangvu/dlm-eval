@@ -136,7 +136,7 @@ def select(db_dir, static, report) -> Path:
 
 def merge(sources, out) -> Path:
     """A database at `out` with every record of the `sources` databases (the baseline's selection and
-    a Phase 4 row's own). Returns its path."""
+    a variant row's own). Returns its path."""
     from tvm.s_tir import meta_schedule as ms  # noqa: PLC0415
 
     out = Path(out)

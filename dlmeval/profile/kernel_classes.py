@@ -18,7 +18,7 @@ CLASSES: list[tuple[str, re.Pattern]] = [
                               r"|batch_(sequence_)?(prefill|decode)\w*_kv", re.I)),  # + TVM llm kernels
     # TVM-generated matmul / softmax kernels (e.g. fused_matmul_multiply8_add3_kernel = QK^T*scale+bias,
     # softmax_kernel, fused_matmul1_cast5_kernel = PV). On CUDA the dlm_cuda pipeline hands every
-    # projection and the LM head to cuBLAS (dlm/compile/patterns.py), so a matmul TVM generates itself is
+    # projection and the LM head to cuBLAS (dlmeval/build/patterns.py), so a matmul TVM generates itself is
     # an attention matmul
     ("attention", re.compile(r"^(fused_)?(matmul|softmax)\w*_kernel$")),
     ("gemm", re.compile(

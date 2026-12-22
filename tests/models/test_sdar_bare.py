@@ -1,4 +1,4 @@
-"""SDAR's bare-TVM spec (plan 20261128, Phase 1) against the pinned remote modeling code: a tiny
+"""SDAR's bare-TVM spec against the pinned remote modeling code: a tiny
 random fp32 SDAR runs `decode.block_diffusion_generate` once with the HF forward and once with the
 bare shim as `forward`. Every call's logits and the decoded tokens must match. The prompts cover a
 prompt shorter than a block (no prefill) and prefill plus a partial block. The block-causal scoring
@@ -104,7 +104,7 @@ def test_block_logits_matches_hf(tiny, shim):
     torch.testing.assert_close(got.float(), ref.float(), atol=2e-4, rtol=2e-4)
 
 
-# -- the commit fold (plan 20261212, Phase 3): export --fold --kv-bias inplace ---------------------
+# -- the commit fold: export --fold --kv-bias inplace -----------------------------------------------
 
 FOLD_BUILDS = {
     "fold_dense": dict(kv_cache="inplace", kv_bias="inplace"),
@@ -176,7 +176,7 @@ def test_fold_is_opt_in(tiny):
 
 
 def test_guesses_are_opt_in_and_route(tiny):
-    """plan 20261212-ws-multistep-guess-verify: `block_m{d}` only with the adaptation, next to the fold;
+    """`block_m{d}` only with the adaptation, next to the fold;
     a segment call routes to it and never stores."""
     from dlmeval.models.sdar.bare import spec as bare_spec  # noqa: PLC0415
     from dlmeval.build.spec import Call  # noqa: PLC0415

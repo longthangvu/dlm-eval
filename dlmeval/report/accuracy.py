@@ -5,12 +5,14 @@
         [--model nemotron_diffusion --config ...] [--ref hf] [--tasks gsm8k,math500,...] [--alpha 0.05]
 
 `--model` starts a model's group; the `--config name=run_root` options that follow belong to it. A run
-root holds one directory per task, `<task>_<limit|full>` (dlmeval/run/suite.py). Per cell:
+root holds one directory per task, `<task>_<limit|full>` (dlmeval/run/suite.py). `name=@<preset>/<config>` instead
+takes each task's run from dlmeval.report.runs.task_runs (new runs and the historical ones configs/history.toml and
+the grid name). Per cell:
 accuracy (dlmeval/report/gate.py per_doc; gsm8k boxed-aware), Wilson 95% CI, n, the paired exact
 McNemar p against the reference config (raw, and Holm-adjusted over every compiled cell), the share
 of identical responses, the mean wall time per request, a secondary metric from lm-eval's results,
 the artifact's tvm_commit, torch / transformers, and the torch.compile record. Writes
-`accuracy.json` and `tables.md`..
+`accuracy.json` and `tables.md`.
 """
 
 from __future__ import annotations
@@ -53,17 +55,24 @@ def _is_task(name: str, task: str) -> bool:
     return name.startswith(f"{task}_") and name[len(task) + 1:].replace(".", "").isalnum()
 
 
-def task_dir(root: Path, task: str) -> Path | None:
+def task_dir(root, task: str) -> Path | None:
     """The run of `task` under a configuration root: the historical layout `<root>/<task>_<limit|full>/`, else the
-    newest completed run id `<root>/<model>.<preset>.<config>.<task>_<n>.<time>.<hex>/` (dlmeval.manifest)."""
+    completed run id `<root>/<model>.<preset>.<config>.<task>_<n>.<time>.<hex>/` (dlmeval.manifest) covering the most
+    documents, the newest among those. A dict root ({task: run dir}, from `resolve_root`) is looked up."""
+    if isinstance(root, dict):
+        return root.get(task)
     hits = sorted(p for p in root.glob(f"{task}_*") if p.is_dir() and _is_task(p.name, task))
-    full = [p for p in hits if p.name == f"{task}_full"]
-    if full or hits:
-        return (full or hits)[0]
+    if hits:  # the most documents (full first); among equals, the first by name
+        return sorted(hits, key=lambda p: -_documents(p.name))[0]
     ids = sorted((p for p in root.glob("*.*.*.*.*.*") if p.is_dir() and _is_task(p.name.split(".")[3], task)
                   and (p / "done.json").is_file() and json.loads((p / "done.json").read_text()).get("ok")),
-                 key=lambda p: p.name.split(".")[4])
+                 key=lambda p: (_documents(p.name.split(".")[3]), p.name.split(".")[4]))
     return ids[-1] if ids else None
+
+
+def _documents(task_n: str) -> float:
+    n = task_n.rsplit("_", 1)[-1]
+    return float("inf") if n == "full" else float(n) if n.isdigit() else 0.0
 
 
 def _secondary(task: str, run: Path) -> float | None:
@@ -98,18 +107,33 @@ def compare(task: str, run: Path, ref: Path) -> dict:
     only_run = sum(a[i] and not b[i] for i in ids)
     only_ref = sum(b[i] and not a[i] for i in ids)
     ra, rb = _gsm8k_records(run), _gsm8k_records(ref)
-    same = sum(ra[r]["response"] == rb[r]["response"] for r in set(ra) & set(rb))
+    common = set(ra) & set(rb)
+    same = sum(ra[r]["response"] == rb[r]["response"] for r in common)
     return {"paired": len(ids), "ref_n": len(b), "only_run_right": only_run, "only_ref_right": only_ref,
-            "mcnemar_p": mcnemar_p(only_run, only_ref), "identical_share": same / len(rb) if rb else None}
+            "mcnemar_p": mcnemar_p(only_run, only_ref), "identical_share": same / len(common) if common else None}
 
 
-def parse_groups(argv_models: list[tuple[str, list[str]]]) -> dict[str, dict[str, Path]]:
+def resolve_root(model: str, root: str):
+    """A run root path, or `@<preset>/<config>`: {task: run dir} from dlmeval.report.runs.task_runs."""
+    if not root.startswith("@"):
+        return Path(root)
+    from dlmeval.report import runs  # noqa: PLC0415 (runs imports this module)
+
+    preset, config = root[1:].split("/", 1)
+    return runs.task_runs(model, preset, config)
+
+
+def root_exists(root) -> bool:
+    return bool(root) if isinstance(root, dict) else Path(root).is_dir()
+
+
+def parse_groups(argv_models: list[tuple[str, list[str]]]) -> dict[str, dict]:
     out = {}
     for model, configs in argv_models:
         out[model] = {}
         for c in configs:
             name, root = c.split("=", 1)
-            out[model][name] = Path(root)
+            out[model][name] = resolve_root(model, root)
     return out
 
 
@@ -146,7 +170,8 @@ def tables(rep: dict) -> str:
     out = [f"# Paper accuracy (reference `{rep['ref']}`, alpha {rep['alpha']}, {rep['comparisons']} comparisons, Holm)", ""]
     models = list(dict.fromkeys(r["model"] for r in rep["rows"]))
     configs = list(dict.fromkeys(r["config"] for r in rep["rows"]))
-    out += ["## A. Accuracy, % (95% CI); `*` raw p <= alpha, `**` Holm p <= alpha", "",
+    out += ["## A. Accuracy, % (95% CI); `*` raw p <= alpha, `**` Holm p <= alpha (McNemar against the reference on the "
+            "documents both ran); `†` the run covers only part of the reference's documents (no pass)", "",
             "| model | task | " + " | ".join(configs) + " |", "|---|---|" + "---|" * len(configs)]
     by = {(r["model"], r["task"], r["config"]): r for r in rep["rows"]}
     for m in models:
@@ -157,7 +182,9 @@ def tables(rep: dict) -> str:
                 if not r or r.get("missing"):
                     cells.append("missing")
                     continue
-                mark = "" if "mcnemar_p" not in r else ("**" if not r["pass_holm"] else "*" if not r["pass_raw"] else "")
+                mark = "" if "mcnemar_p" not in r else (
+                    ("**" if r["mcnemar_p_holm"] <= rep["alpha"] else "*" if r["mcnemar_p"] <= rep["alpha"] else "")
+                    + ("†" if not r["paired"] == r["ref_n"] == r["n"] else ""))
                 cells.append(f"{_fmt(r['acc'])} ({_fmt(r['ci95'][0])}–{_fmt(r['ci95'][1])}){mark}")
             out.append(f"| {m} | {t} | " + " | ".join(cells) + " |")
     out += ["", "## B. Paired comparison against the reference", "",

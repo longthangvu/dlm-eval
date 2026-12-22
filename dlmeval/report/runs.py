@@ -1,20 +1,25 @@
 """Where a configuration's runs are, for the reports: new runs first, historical runs as the fallback.
 
 A configuration (model, preset, name as in configs/<model>.toml) has, per task, at most one run:
-  - new:        <DLMEVAL_OUT>/<model>/<preset>/<name>/<run id>/ (the newest completed one), else
-  - historical: for a grid cell `grid_[nofold_]<build>_d<d>[_<graph set>]`, the development grid's
-                <DLMEVAL_HISTORY>/{<model>/ws | <host>/<model>/<host>}/p{6,7}_<key>_<build>_d<d>[_<graph set>]/<task>_50/
-                (key: the model, or sdar_nofold). Other names have no historical alias, except those given in
-                `extra` ({name: [historical root, ...]}).
+  - new:        <DLMEVAL_OUT>/<model>/<preset>/<name>/<run id>/ (the completed one covering the most documents), or
+  - historical: under <DLMEVAL_HISTORY>/{<model>/ws | <host>/<model>/<host>}/ (the model's historical base):
+      - the directory configs/history.toml names: B0, B1, B2 (paper_hf, paper_tc_*, paper_tir[_cg]), and
+        per model where a run sits elsewhere;
+      - a grid cell `grid_[nofold_]<build>_d<d>[_<graph set>]`, and a named bare configuration that is one under
+        another name (c0, B3, B4; dlmeval.configs.grid_equivalent): the development grid's
+        p{6,7}_<key>_<build>_d<d>[_<graph set>]/<task>_50/ (key: the model, or sdar_nofold);
+      - any name given in `extra` ({name: [historical root, ...]}), which wins.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import tomllib
 from pathlib import Path
 
-from dlmeval import paths
+from dlmeval import configs, paths
 from dlmeval.report.accuracy import task_dir
 
 TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
@@ -28,31 +33,52 @@ def history_base(model: str, preset: str) -> Path | None:
     return h / (f"{model}/{preset}" if preset == "ws" else f"{preset}/{model}/{preset}")
 
 
+@functools.cache
+def aliases() -> dict:
+    return tomllib.loads((paths.REPO / "configs" / "history.toml").read_text(encoding="utf-8"))
+
+
 def historical_roots(model: str, preset: str, name: str, extra: dict | None = None) -> list[Path]:
     base = history_base(model, preset)
     if base is None:
         return []
     if extra and name in extra:
         return [Path(r) if Path(r).is_absolute() else paths.history() / r for r in extra[name]]
-    m = GRID.match(name)
+    table = aliases().get(preset, {})
+    if alias := table.get(model, {}).get(name) or (table.get(name) if isinstance(table.get(name), str) else None):
+        return [base / alias]
+    cell = name if name.startswith("grid_") else _equivalent(model, preset, name)
+    m = GRID.match(cell or "")
     if not m:
         return []
     key = "sdar_nofold" if m["nofold"] else model
     return [base / f"p{p}_{key}_{m['rest']}" for p in (6, 7)]
 
 
+def _equivalent(model: str, preset: str, name: str) -> str | None:
+    try:
+        return configs.grid_equivalent(model, preset, name)
+    except (KeyError, SystemExit):  # a model or preset the configs don't have
+        return None
+
+
+def documents(run: Path) -> float:
+    """How many documents a run covers, from its name: `<task>_<n|full>` or a run id `...<task>_<n|full>.<time>.<hex>`
+    (full: infinity)."""
+    part = run.name.split(".")[3] if run.name.count(".") >= 5 else run.name
+    n = part.rsplit("_", 1)[-1]
+    return float("inf") if n == "full" else float(n) if n.isdigit() else 0.0
+
+
 def task_runs(model: str, preset: str, name: str, tasks=TASKS, extra: dict | None = None) -> dict[str, Path]:
-    """{task: run directory}; a new run of a task wins over a historical one."""
+    """{task: run directory}: the run covering the most documents; on a tie a new run wins over a historical one (a
+    short new run, a smoke or equivalence check, never hides a 50-document or full-set historical one)."""
     out: dict[str, Path] = {}
-    for root in historical_roots(model, preset, name, extra):
-        if root.is_dir():
-            for t in tasks:
-                if (r := task_dir(root, t)) is not None:
-                    out[t] = r
+    roots = [r for r in historical_roots(model, preset, name, extra) if r.is_dir()]
     new = paths.out() / model / preset / name
-    if new.is_dir():
+    for root in roots + ([new] if new.is_dir() else []):
         for t in tasks:
-            if (r := task_dir(new, t)) is not None:
+            if (r := task_dir(root, t)) is not None and (t not in out or documents(r) >= documents(out[t])):
                 out[t] = r
     return out
 

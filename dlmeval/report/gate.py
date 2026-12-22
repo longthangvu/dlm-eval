@@ -7,7 +7,7 @@
 Generative tasks other than gsm8k score each doc from lm-eval's samples_*.jsonl (run with
 --log_samples): math500 `math_verify`, humaneval* `pass@1`, mbpp* `pass_at_1`, ifeval
 `prompt_level_strict_acc` (per_doc). gsm8k scores each request from lm_eval_requests.jsonl with
---scorer flexible (default: lm-eval's flexible-extract, the scorer of every gate before plan) or --scorer boxed (dlmeval/report/rescore.py: the last \boxed{}, else
+--scorer flexible (default: lm-eval's flexible-extract) or --scorer boxed (dlmeval/report/rescore.py: the last \boxed{}, else
 the last number). identical compares the response of each request for every generative task.
 
 Modes:

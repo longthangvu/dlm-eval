@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cublas", action="store_true",
                    help="partition the projection matmuls to cuBLAS (pipeline.offload_cublas); CUDA only")
     p.add_argument("--reuse-selected", action="store_true",
-                   help="apply the existing <db>/selected/ without timing again (Phase 4 rows)")
+                   help="apply the existing <db>/selected/ without timing again (variant rows)")
     p.add_argument("--selection-row", default=None,
                    help="with --reuse-selected: the row whose new-task selection (<db>/selected_<row>) to reuse "
                         "(default: --name). Gives a variant build (graphed twins, no graphs) the same kernels "

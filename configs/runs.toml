@@ -1,0 +1,247 @@
+# The final evaluation's runs that do not exist yet (docs/07_full_runs.md), in budget order: builds before
+# the runs that need them, the headline measurements first, then the ablations, then the sweeps.
+# `scripts/07_full.sh <preset> [--dry-run]` (dlmeval.full) expands the items for one preset and runs them; every
+# step is resumable (a finished step is skipped), so the same command continues an interrupted batch.
+#
+# [[run]] fields:
+#   id        the item number in docs/07_full_runs.md
+#   title     what it measures
+#   hosts     the presets it runs on
+#   kind      build | suite | profile | sweep | hostcount | e34_hostcount | log | kind_bench | microbench | cold
+#             | retime
+#   models    default: all three; the order is the run order
+#   configs   suite, profile, sweep: configuration names (configs/<model>.toml); one that does not apply to
+#             a (model, preset) is skipped
+#   builds    build, kind_bench: build keys; a table {preset = [...]} gives them per preset (kind_bench with
+#             `configs` instead: the builds those configurations run on)
+#   tasks     suite: task names, or "all"; log: the lm-eval tasks
+#   n         documents (suite: the first n; profile, sweep: requests after the warm-up); omitted = full set
+#   args      extra runner arguments, comma-separated
+#   repeat    suite: the K-th repeat (a new run beside a finished one)
+#   as        profile: the output name, when args change the configuration (default: the config name)
+#   needs     a later phase the item depends on; it is listed, and refused until that phase is done
+#   when      a condition decided elsewhere: listed, never run by 07_full.sh (`--item <id>` runs it)
+#   pairs     configurations whose existing runs the item is compared with (listed by --dry-run)
+
+# ---- builds (ws: at most 3 new artifacts on disk at a time; 03_build.sh --remove after their runs) ------------
+
+[[run]]
+id = "5a"
+title = "E3.1: the GEMM builds (Nemotron); gemm_tuned on orin tunes on orin (about 0.6 h)"
+hosts = ["ws", "orin"]
+kind = "build"
+models = ["nemotron_diffusion"]
+builds = ["gemm_dlight", "gemm_cublas", "gemm_tuned"]
+
+[[run]]
+id = "6a"
+title = "E3.5 / E3.3: B2 with dense attention, and the B2 -> c0 chain builds"
+hosts = ["ws", "orin", "m4"]
+kind = "build"
+builds = ["b2_dense", "chain_fix1", "chain_fix2", "chain_window"]
+
+# ---- headline measurements -----------------------------------------------------------------------------------------
+
+[[run]]
+id = "4"
+title = "ledger traces of B4, c0 and B2 (remaining cost; orin Nemotron d = 1 ng and m4 Nemotron d = 0 first)"
+hosts = ["ws", "orin", "m4"]
+kind = "profile"
+models = ["nemotron_diffusion", "sdar", "fast_dllm_v2"]
+configs = ["B4", "c0", "B2"]
+n = 10
+
+[[run]]
+id = "4k"
+title = "reference-kernel latency of the ledger rows: kind_bench on the B2 and selection builds"
+hosts = ["ws", "orin", "m4"]
+kind = "kind_bench"
+models = ["nemotron_diffusion", "sdar", "fast_dllm_v2"]
+configs = ["B4", "c0", "B2"]
+
+[[run]]
+id = "1"
+title = "instrumented B0-B4 on ids 1-24 of the 7 tasks: prefill split and peak memory"
+hosts = ["ws", "orin", "m4"]
+kind = "suite"
+configs = ["B0", "B1", "B2", "B3", "B4"]
+tasks = "all"
+n = 25
+args = "instrumented=True"
+needs = "instrumentation (instrumented runs)"
+pairs = ["self"]
+
+[[run]]
+id = "2"
+title = "B3 Nemotron d = 3 on the held-out tasks (the g3 build)"
+hosts = ["m4"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["B3"]
+tasks = ["math500", "mbpp", "mbpp_plus", "ifeval"]
+n = 50
+pairs = ["B0", "B1", "B2", "c0", "B4"]
+
+[[run]]
+id = "3"
+title = "B4 full-set quality, 7 tasks"
+hosts = ["ws"]
+kind = "suite"
+configs = ["B4"]
+tasks = "all"
+pairs = ["B0", "B1", "B2"]
+
+[[run]]
+id = "3b"
+title = "B0 / B1 / B2 full sets again, where the historical reuse rule fails"
+hosts = ["ws"]
+kind = "suite"
+configs = ["B0", "B1", "B2"]
+tasks = "all"
+when = "the historical reuse rule fails for the cell (dlmeval.report.completion)"
+
+# ---- ablations (calibration tasks: gsm8k and humaneval, ids 0-49) --------------------------------------------------
+
+[[run]]
+id = "5"
+title = "E3.1: GEMM implementation, d = 0, 1, 2 in one session (Nemotron)"
+hosts = ["ws", "orin"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["gemm_tuned_cublas_d0", "gemm_dlight_d0", "gemm_cublas_d0", "gemm_tuned_d0",
+           "gemm_tuned_cublas_d1", "gemm_dlight_d1", "gemm_cublas_d1", "gemm_tuned_d1",
+           "gemm_tuned_cublas_d2", "gemm_dlight_d2", "gemm_cublas_d2", "gemm_tuned_d2"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+
+[[run]]
+id = "5r"
+title = "E3.1: the d = 0 repeat at the end of the session (drift)"
+hosts = ["ws", "orin"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["gemm_tuned_cublas_d0", "gemm_dlight_d0", "gemm_cublas_d0", "gemm_tuned_d0"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+repeat = 1
+
+[[run]]
+id = "5m"
+title = "E3.1: the per-projection microbenchmark (shape invariance)"
+hosts = ["ws", "orin", "m4"]
+kind = "microbench"
+models = ["nemotron_diffusion", "sdar", "fast_dllm_v2"]
+
+[[run]]
+id = "6"
+title = "E3.5 / E3.3: dense attention and the chain steps, request level"
+hosts = ["ws", "orin", "m4"]
+kind = "suite"
+configs = ["B2_dense", "chain_fix1", "chain_fix2", "chain_window"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+pairs = ["B2", "c0"]
+
+[[run]]
+id = "6k"
+title = "E3.3: forward microbenchmarks: concat (chain_fix2) vs in-place (chain_window), and C(32) / C(8) on the selection build"
+hosts = ["ws", "orin", "m4"]
+kind = "kind_bench"
+models = ["fast_dllm_v2"]
+builds = { ws = ["chain_fix2", "chain_window", "sel_tw"], orin = ["chain_fix2", "chain_window", "sel_ng"], m4 = ["chain_fix2", "chain_window", "sel"] }
+
+[[run]]
+id = "7"
+title = "E3.2: SDAR fold off at d = 2"
+hosts = ["orin", "m4"]
+kind = "suite"
+models = ["sdar"]
+configs = ["nofold_d2"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+pairs = ["B4"]
+
+[[run]]
+id = "8"
+title = "E3.4: host work per model call on B4 and its d = 0 row, current loop (CUDA; orin: ops and CPU time only)"
+hosts = ["ws", "orin"]
+kind = "hostcount"
+
+[[run]]
+id = "8p"
+title = "E3.4: ledger of B4's d = 0 row through our loop (the B4 ledger is item 4)"
+hosts = ["ws", "orin", "m4"]
+kind = "profile"
+configs = ["B4"]
+args = "guesses=0,guesses_impl=ours"
+as = "B4_base"
+n = 10
+
+[[run]]
+id = "8r"
+title = "E3.4: the loop rounds (history/e34): hostcount at round 1 and round 0"
+hosts = ["ws"]
+kind = "e34_hostcount"
+
+[[run]]
+id = "8s"
+title = "E3.4: B4 at the current loop, round 1 and round 0 in one session, request level"
+hosts = ["ws"]
+kind = "suite"
+configs = ["B4@current", "B4@round1", "B4@round0"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+pairs = ["B4"]
+
+# ---- saturation, sweeps, compile ------------------------------------------------------------------------------------
+
+[[run]]
+id = "9"
+title = "E2.1: HF-eager traces at 2048 tokens on the held-out tasks (saturation replay)"
+hosts = ["ws"]
+kind = "log"
+tasks = ["minerva_math500_local", "mbpp_local", "mbpp_plus_local", "ifeval"]
+n = 50
+
+[[run]]
+id = "10c"
+title = "context sweep, padded GSM8K, 256 new tokens, with peak memory (orin: up to its measured maximum)"
+hosts = ["ws", "orin", "m4"]
+kind = "sweep"
+configs = ["B2", "B4"]
+axis = "context"
+values = [256, 1024, 2048, 4096]
+n = 5
+
+[[run]]
+id = "10g"
+title = "generation-budget sweep, GSM8K, with peak memory"
+hosts = ["ws", "orin", "m4"]
+kind = "sweep"
+configs = ["B2", "B4"]
+axis = "budget"
+values = [128, 256, 512, 1024, 2048]
+n = 5
+
+[[run]]
+id = "11"
+title = "B1 cold compile at 2048 tokens, empty Inductor cache"
+hosts = ["ws", "orin", "m4"]
+kind = "cold"
+
+[[run]]
+id = "12"
+title = "timed exports (wall, peak RSS, library size) of every m4 build"
+hosts = ["m4"]
+kind = "retime"
+
+[[run]]
+id = "13"
+title = "repeats: B4 and the cell it was compared with, gsm8k + humaneval, in a later session"
+hosts = ["ws", "orin", "m4"]
+kind = "suite"
+configs = ["B4"]
+tasks = ["gsm8k", "humaneval"]
+n = 50
+repeat = 1
+when = "B4 decided by a margin under 5% (protocol: repeats); the compared cell is named by the completion matrix"

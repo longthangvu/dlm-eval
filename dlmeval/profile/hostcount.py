@@ -29,6 +29,7 @@ import json
 import pathlib
 import time
 
+from dlmeval import presets
 from dlmeval.profile import run as prun
 
 SYNCS = ("cudaStreamSynchronize", "cudaDeviceSynchronize")
@@ -120,6 +121,8 @@ def main(argv=None) -> None:
     p.add_argument("--out", required=True)
     args = p.parse_args(argv)
     args.backend, args.artifact_dir, args.context_tokens = "bare", args.artifact, 0
+    if pathlib.Path(args.out).exists():
+        raise SystemExit(f"{args.out} exists; results are never overwritten")
 
     port, runner = prun.make_runner(args)
     runner.load()
@@ -127,7 +130,8 @@ def main(argv=None) -> None:
     from dlmeval.run import multistep_driver as driver  # noqa: PLC0415
 
     _wrap(driver, "chain", "chain")
-    _wrap(driver, "chain_dev", "chain")
+    if hasattr(driver, "chain_dev"):  # the loop before E3.4 round 1 (history/e34/round0.patch) has only `chain`
+        _wrap(driver, "chain_dev", "chain")
     _wrap(bare_runner, "segment_bias", "bias")
     _wrap(bare_runner, "default_bias", "bias")
     fwd = runner.model.forward
@@ -167,7 +171,7 @@ def main(argv=None) -> None:
            "cuda_counts": "ok" if cuda_ok else "unavailable",
            "logical_forwards": logical, "wall_ms": round(sum(q["wall_ms"] for q in reqs), 2),
            "total": tot, "per_call": per_call, "requests": reqs,
-           "tvm_commit": prun._tvm_commit()}
+           "tvm_commit": prun._tvm_commit(), "code_commit": presets.code_commit()}
     path = pathlib.Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))

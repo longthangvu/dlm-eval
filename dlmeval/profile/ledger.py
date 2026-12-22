@@ -3,7 +3,7 @@
 Every millisecond of an untraced request lands in exactly one (cell, group). The groups partition
 the request:  floor + G + B1 + B2 + B3 + B4 + B5 = request wall.
 
-Inputs are joined per-window records (analyze.py, Phase 1): the window's untraced wall (budget pass),
+Inputs are joined per-window records (analyze.py): the window's untraced wall (budget pass),
 its GPU busy time and per-class GPU durations (attribution pass), and how the policy treated it.
 
 Cells of a forward window (ms; GPU cells are scaled to the window's GPU busy, which is capped at its

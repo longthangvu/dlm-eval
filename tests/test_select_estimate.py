@@ -1,4 +1,4 @@
-"""dlmeval.select.estimate on a synthetic workload and profile (plan 20261218-ws-hw-aware-configuration, Phase 4)."""
+"""dlmeval.select.estimate on a synthetic workload and profile."""
 
 import json
 import math

@@ -55,7 +55,7 @@ def test_host_block_mask_equals_the_block_rows_of_the_block_causal_mask():
         assert bool(torch.all(m))  # the decoding branch of SDARAttention.forward
 
 
-# ---- merge_commit (plan 20261127, Phase 5): a tiny random SDAR from the pinned remote code, CPU fp32
+# ---- merge_commit: a tiny random SDAR from the pinned remote code, CPU fp32
 
 _TINY = dict(num_hidden_layers=2, hidden_size=128, intermediate_size=256, num_attention_heads=4,
              num_key_value_heads=2, head_dim=32, vocab_size=512, tie_word_embeddings=False)

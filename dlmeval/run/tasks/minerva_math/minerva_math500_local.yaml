@@ -3,7 +3,7 @@
 # (utils.doc_to_text). exact_match is the subtasks' too, with the gold being the dataset's `answer`,
 # normalized (the solution's last \boxed{} gives the same on 500/500). math_verify checks the
 # response against the raw `answer` in \boxed{} (utils.process_results_500: the subtasks' version
-# fails on plain and \left answers). Plan 20261215-ws-paper-accuracy-ws, Phases 0-1.
+# fails on plain and \left answers).
 tag:
   - math_word_problems_local
 task: minerva_math500_local

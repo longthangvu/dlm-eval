@@ -4,7 +4,8 @@
         --model sdar --config hf=results/sdar/orin/paper_hf --config tir=results/sdar/orin/paper_tir \\
         --config sys=results/sdar/orin/paper_sys --config tc=results/sdar/orin/paper_tc_dyn [--model ...]
 
-A run root holds `<task>_<limit|full>/lm_eval_requests.jsonl` (dlmeval/run/suite.py). Per (model, task) the
+A run root holds `<task>_<limit|full>/lm_eval_requests.jsonl` (dlmeval/run/suite.py); `name=@<preset>/<config>` takes
+each task's run from dlmeval.report.runs.task_runs instead. Per (model, task) the
 requests are paired over every config's runs: same request id, in all of them. Dropped, in every config:
 request 0 (first-call effects: CUDA-graph capture, lazy init), the first request of every later slice of a
 sliced process (`slices.jsonl`), and any request in which torch.compile compiled a graph
@@ -25,7 +26,7 @@ import sys
 from pathlib import Path
 
 from dlmeval.report.gate import per_doc
-from dlmeval.report.accuracy import TASKS, task_dir
+from dlmeval.report.accuracy import TASKS, resolve_root, root_exists, task_dir
 
 
 def _records(run: Path) -> dict[str, dict]:
@@ -127,13 +128,14 @@ def main(argv=None) -> int:
     groups, cur, rest, i = {}, None, [], 0
     while i < len(argv):
         if argv[i] == "--model":
-            cur = groups.setdefault(argv[i + 1], {})
+            cur_model = argv[i + 1]
+            cur = groups.setdefault(cur_model, {})
             i += 2
         elif argv[i] == "--config":
             if cur is None:
                 raise SystemExit("--config before --model")
             name, root = argv[i + 1].split("=", 1)
-            cur[name] = Path(root)
+            cur[name] = resolve_root(cur_model, root)
             i += 2
         else:
             rest.append(argv[i])
@@ -143,7 +145,7 @@ def main(argv=None) -> int:
     p.add_argument("--tasks", default=",".join(TASKS))
     p.add_argument("--first", type=int, default=None)
     a = p.parse_args(rest)
-    absent = [f"{m}:{c}={r}" for m, cs in groups.items() for c, r in cs.items() if not r.is_dir()]
+    absent = [f"{m}:{c}={r}" for m, cs in groups.items() for c, r in cs.items() if not root_exists(r)]
     if absent:  # a missing run root is a typo, not a missing task: refuse rather than write a half table
         raise SystemExit(f"run root not found: {', '.join(absent)}")
     rep = build(groups, a.tasks.split(","), a.first)

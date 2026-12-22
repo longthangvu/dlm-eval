@@ -1,5 +1,4 @@
-"""dlmeval.select.workload and the ports' `compiled` hooks (plan 20261218-ws-hw-aware-configuration,
-Phase 1), on synthetic units and simulations (no model, no log)."""
+"""dlmeval.select.workload and the ports' `compiled` hooks, on synthetic units and simulations (no model, no log)."""
 
 from __future__ import annotations
 

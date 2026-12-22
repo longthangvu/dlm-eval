@@ -11,8 +11,8 @@ grid as the fallback for `grid_*` cells.
   E3.1 GEMM (Nemotron; ws, orin): DLight, untuned cuBLAS, MetaSchedule against tuned + cuBLAS, d = 0..2, no graphs.
   E3.2 fold x d (SDAR): fold on against fold off on the same build, per d, graphs off.
   E3.3 concat vs in-place, request level (Fast-dLLM v2): `chain_window` against `chain_fix2`.
-  E3.4 host transitions: the current loop (B4) against the loop patched back by history/e34 (runs under
-       `<OUT>/<model>/<preset>/B4@round1` and `B4@round0`).
+  E3.4 host transitions: B4 with the current loop against B4 with the loop patched back by history/e34, run in
+       one session (`<OUT>/<model>/<preset>/B4@current`, `B4@round1`, `B4@round0`).
   E3.5 attention: B2 (TIR attention) against B2_dense.
   Fixes: the chain B2 -> chain_fix1 -> chain_fix2 -> chain_window -> c0, each step against the one before it
        (steps that do not apply to a model are skipped).
@@ -41,7 +41,7 @@ from dlmeval.report.stats import neg, paired
 PRESETS = ("ws", "orin", "m4")
 NICE = {"sdar": "SDAR", "nemotron_diffusion": "Nemotron", "fast_dllm_v2": "Fast-dLLM v2"}
 CHAIN = ("B2", "chain_fix1", "chain_fix2", "chain_window", "c0")
-ROUNDS = ("B4@round1", "B4@round0")
+ROUNDS = ("B4@current", "B4@round1", "B4@round0")  # E3.4: one session, history/e34
 
 
 def _grid(model: str, preset: str) -> list[str]:
@@ -64,14 +64,15 @@ def specs(model: str, preset: str) -> list[dict]:
          for d in (0, 1, 2) for impl in ("dlight", "cublas", "tuned")])
     off = (lambda d: f"grid_pl_d{d}") if preset == "m4" else (lambda d: f"grid_tw_d{d}_none")
     nofold = (lambda d: f"grid_nofold_pl_d{d}") if preset == "m4" else (lambda d: f"grid_nofold_tw_d{d}_none")
-    if model == "sdar":
+    if model == "sdar":  # fold off: the grid cell, else the named row (nofold_d2 on orin and m4)
+        ref = {d: nofold(d) if nofold(d) in grid else f"nofold_d{d}" for d in range(4)}
         add("E3.2", "fold on against fold off (graphs off)",
-            [{"label": f"fold d={d}", "config": off(d), "ref": nofold(d)} for d in range(4)
-             if off(d) in grid and nofold(d) in grid])
+            [{"label": f"fold d={d}", "config": off(d), "ref": ref[d]} for d in range(4)
+             if off(d) in grid and ref[d] in have])
     add("E3.3", "in-place window against concat (request level)",
         [{"label": "in-place window", "config": "chain_window", "ref": "chain_fix2"}])
     add("E3.4", "current loop against the earlier loop rounds",
-        [{"label": f"current vs {r.split('@')[1]}", "config": "B4", "ref": r} for r in ROUNDS])
+        [{"label": f"current vs {r.split('@')[1]}", "config": ROUNDS[0], "ref": r} for r in ROUNDS[1:]])
     add("E3.5", "TIR attention against dense attention (generic build)",
         [{"label": "TIR attention", "config": "B2", "ref": "B2_dense"}])
     steps = [c for c in CHAIN if c in have]

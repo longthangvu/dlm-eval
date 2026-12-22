@@ -1,4 +1,4 @@
-"""The bare-TVM path (plan 20261128, Phase 0): the generic naive decoder against tiny HF models,
+"""The bare-TVM path: the generic naive decoder against tiny HF models,
 the shim inside an HF-style decode with a DynamicCache, the static-task filter, and the profiling
 hooks seeing the loop's kwargs through the shim."""
 
@@ -97,9 +97,9 @@ def _module_kinds(mod) -> dict[str, int]:
 @pytest.mark.parametrize("kv_attn", ["dense", "op", "tir"])
 def test_naive_decoder_through_shim_matches_hf(arch, device, kv_attn):
     """A 3-call decode (prefill 5 rows, a stored causal step, an explicit-mask step not stored) through
-    the shim into a DynamicCache gives HF's logits and cache, fp32. kv_attn="op" (plan 20261208): the
+    the shim into a DynamicCache gives HF's logits and cache, fp32. kv_attn="op": the
     same through relax.nn.attention(_bias) and its generic legalization (GQA, BottomRight causal with a
-    past, an explicit bias). kv_attn="tir" (Phase 2): those calls through DispatchAttention's kernels
+    past, an explicit bias). kv_attn="tir": those calls through DispatchAttention's kernels
     on CUDA (fp32: the scalar split-KV / tiled kernels); on CPU the pass leaves them to legalization."""
     from transformers import DynamicCache  # noqa: PLC0415
 
@@ -408,7 +408,7 @@ def test_release_memory_pool_frees_idle_vm_buffers():
 @pytest.mark.parametrize("device", _devices())
 @pytest.mark.parametrize("arch,tied", [("qwen2", False), ("qwen3", True)])
 def test_lifted_params_give_identical_outputs_without_weight_transposes(arch, tied, device):
-    """K0 (plan 20261128, Phase 4): LiftTransformParams + BundleModelParams, with transform_params run
+    """K0: LiftTransformParams + BundleModelParams, with transform_params run
     once on the CPU, removes every per-call weight transpose and leaves logits and cache bit-identical
     in bf16. qwen2 has biases (their fp32 cast is lifted too: mixed param dtypes); qwen3 ties the
     LM head to the embedding (the lifted transpose is a second copy)."""
@@ -452,7 +452,7 @@ def test_lifted_params_give_identical_outputs_without_weight_transposes(arch, ti
 @pytest.mark.skipif("cuda" not in _devices(), reason="cuBLAS: CUDA only")
 @pytest.mark.parametrize("arch,tied", [("qwen2", False), ("qwen3", True)])
 def test_cublas_projections_match_tvm_matmuls(arch, tied):
-    """K1 (plan 20261128, Phase 4): over K0, pipeline.offload_cublas hands every projection and the LM
+    """K1: over K0, pipeline.offload_cublas hands every projection and the LM
     head to cuBLAS (a cublas_json module; no TVM projection or LM-head kernel left) and keeps the
     attention matmuls in TVM. bf16 logits and cache match the K0 build up to accumulation order."""
     import tvm_tirx  # noqa: PLC0415
@@ -495,7 +495,7 @@ def test_cublas_projections_match_tvm_matmuls(arch, tied):
     groups = {v["group"] for v in kernel_map.from_module(fused, VOCAB).values()}
     assert not groups & {"projection", "lm_head"}, groups
     assert "attn_matmul" in groups or "softmax" in groups
-    # plan 20261205: the library calls in program order, per call kind: 7 projections per layer (no K2),
+    # the library calls in program order, per call kind: 7 projections per layer (no K2),
     # then the LM head, named by its vocab-wide output
     calls = kernel_map.library_calls(fused, VOCAB)
     assert set(calls) == {k.name for k in KINDS}, calls
@@ -506,7 +506,7 @@ def test_cublas_projections_match_tvm_matmuls(arch, tied):
 @pytest.mark.parametrize("device", _devices())
 @pytest.mark.parametrize("arch", ["qwen2", "qwen3"])
 def test_combined_parallel_matmuls_match_and_lift_their_weight_concat(arch, device):
-    """K2 (plan 20261128, Phase 4): CombineParallelMatmul before K0 merges q/k/v and gate/up into one
+    """K2: CombineParallelMatmul before K0 merges q/k/v and gate/up into one
     matmul each (with cuBLAS on CUDA, K1). Its weight concat depends only on parameters, so K0 lifts
     it: the lifted module has fewer matmuls and concatenates no weights per call. bf16 logits and
     cache match the uncombined build up to accumulation order."""
@@ -558,7 +558,7 @@ def test_combined_parallel_matmuls_match_and_lift_their_weight_concat(arch, devi
 
 @pytest.mark.parametrize("device", _devices())
 def test_reused_inputs_give_identical_outputs(device):
-    """A1 (plan 20261128, Phase 4G): persistent input buffers and reused K/V wrappers leave logits and
+    """A1: persistent input buffers and reused K/V wrappers leave logits and
     cache identical to fresh inputs, across stored steps (the cache tensors are replaced), unstored
     masked steps with the same shape (the buffers are refilled), positions given or derived, and an
     in-place write to a cache tensor between calls (a reused wrapper must see it)."""
@@ -696,7 +696,7 @@ def test_inplace_kv_buffer_sized_per_sequence():
 @pytest.mark.skipif("cuda" not in _devices(), reason="cuda graphs: CUDA only")
 @pytest.mark.parametrize("arch", ["qwen2", "llama"])
 def test_cuda_graph_matches_inplace(arch):
-    """R1 (plan 20261128, Phase 4G): CUDA graphs over the in-place kinds give C1's logits and cache,
+    """R1: CUDA graphs over the in-place kinds give C1's logits and cache,
     identical, over two requests (the second replays the first's graphs: same keys), with earlier
     logits left intact by later replays. The KV buffer is allocated once at kv_cap; a graph key whose
     inputs moved raises instead of replaying stale addresses."""
@@ -744,7 +744,7 @@ def test_cuda_graph_matches_inplace(arch):
 @pytest.mark.parametrize("arch,kv_cache", [("qwen2", "concat"), ("qwen3", "concat"), ("llama_yarn", "concat"),
                                            ("qwen2", "inplace"), ("llama_yarn", "inplace")])
 def test_gqa_stack_matches_repeat(device, arch, kv_cache):
-    """K7 (plan 20261128, Phase 4G): GQA with the query groups stacked along the rows (no repeat_kv)
+    """K7: GQA with the query groups stacked along the rows (no repeat_kv)
     gives the repeat_kv build's logits and cache, up to the batched matmuls' rounding (fp32), over
     every mask path: an explicit-bias call, a causal call (built in the graph) and an unmasked one."""
     if kv_cache == "inplace" and device != "cuda":
@@ -815,7 +815,7 @@ def test_dispatch_attention_available():
 @pytest.mark.parametrize("arch,tied,combine", [("qwen2", False, False), ("qwen2", True, True), ("qwen3", True, True),
                                                ("llama", False, True)])
 def test_matmul_out_model_matches_fp32_out(arch, tied, combine):
-    """matmul_out="model" (plan 20261208, Phase 5): cuBLAS writes every projection and the logits in
+    """matmul_out="model": cuBLAS writes every projection and the logits in
     bf16 (bias included), still accumulating in fp32. The logits and cache are as close to HF's bf16
     forward as the fp32-output build's, no cuBLAS call writes fp32, and a projection that cuBLAS did
     not claim is an error, not a bf16-accumulating TVM kernel."""
@@ -869,7 +869,7 @@ def test_matmul_out_model_matches_fp32_out(arch, tied, combine):
 
 @pytest.mark.parametrize("device", _devices())
 def test_last_logits_rows_same_logits(device):
-    """--last-logits-rows (plan 20261208, Phase 5 fix 2 follow-up): the `<kind>_last` LM head run over
+    """--last-logits-rows: the `<kind>_last` LM head run over
     the last row repeated returns that row's logits, the same as the one-row head and HF's last row."""
     from transformers import DynamicCache  # noqa: PLC0415
 
@@ -901,7 +901,7 @@ def test_last_logits_rows_same_logits(device):
     assert (got[16].float() - ref).abs().max() <= 0.02 * ref.abs().max() + 1e-2
 
 
-# -- several states per forward (plan 20261212-ws-multistep-guess-verify, Phase 1) ---------------
+# -- several states per forward ---------------
 
 
 def test_segment_bias_layout():
@@ -983,7 +983,7 @@ def test_segment_kinds_match_separate_calls(attn):
 
 
 def test_segment_bias_cached_equals_built():
-    """plan 20261214-ws-guessed-forward-host-cost: the cached segment bias equals a fresh build bitwise, is the
+    """The cached segment bias equals a fresh build bitwise, is the
     same object for the same layout/rows/total, and a new one when the total changes."""
     import torch
 
@@ -1009,7 +1009,7 @@ def test_segment_bias_cached_equals_built():
 
 @pytest.mark.skipif("cuda" not in _devices(), reason="cuda graphs: CUDA only")
 def test_graph_twins_match_inplace_for_every_graph_set():
-    """Graphed twins (plan 20261218-ws-hw-aware-configuration, Phase 2a): one build with `<kind>__cg` copies
+    """Graphed twins: one build with `<kind>__cg` copies
     gives the plain in-place build's logits and cache, identical, whichever kinds run graphed (none, the
     unbiased ones, all with the explicit-bias kind), over two requests (the second replays the first's
     keys, the biased kind's bias buffer included). Only the graphed kinds get graph keys."""
@@ -1068,7 +1068,7 @@ def test_graph_twins_match_inplace_for_every_graph_set():
 
 
 def test_kind_bench_graph_keys_and_prefill():
-    """kind_bench Phase 2b/2c on a twin build: per graphed kind, N keys with plain / first / replay ms and
+    """kind_bench on a twin build: per graphed kind, N keys with plain / first / replay ms and
     the memory the first call took; the prefill sweep times every prefill kind. The graph set is left
     empty and the VM fresh afterwards."""
     from dlmeval.select import kind_bench  # noqa: PLC0415

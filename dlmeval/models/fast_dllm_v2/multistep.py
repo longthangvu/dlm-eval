@@ -169,8 +169,7 @@ def generate(model, input_ids, max_new_tokens: int, mask_id: int, threshold: flo
                     # committed (cached) rows: the block's positions start here, as the plain calls' positions
                     # (from the cache length). Not x_t.shape[1] - block_size: a prompt of exactly block_size
                     # tokens is never prefilled (the checkpoint prefills only `> block_size`), so the cache
-                    # then holds block_size rows fewer than x_t before the block (IFEval request 109, plan
-                    #.
+                    # then holds block_size rows fewer than x_t before the block (IFEval request 109).
                     P = 0 if past_key_values is None else past_key_values.get_seq_length()
 
                     def plain(state, cur=cur, full=full, box=box):

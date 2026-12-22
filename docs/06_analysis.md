@@ -1,6 +1,31 @@
-# 06 Analysis: the profiling ledger and the remaining-cost report
+# 06 Analysis
 
-This page explains how a profiled request is turned into the remaining-cost table and figure. Each step reads only
+```bash
+scripts/06_report.sh --all [--presets ws orin m4] [--dry-run]     # every report whose inputs exist
+scripts/06_report.sh --only latency,accuracy                      # some of them
+scripts/06_report.sh --all --paper-dir <paper>                    # also snapshot the data and draw the figures
+```
+
+`scripts/06_report.sh` (`dlmeval.report.all`) writes one new directory, `<DLMEVAL_OUT>/report/<UTC stamp>_all/`. Each
+report gets its own subdirectory, and `index.json` lists every command, what ran, and what was skipped for lack of
+inputs. Every report reads both the new runs and the published ones (`DLMEVAL_HISTORY`). No report overwrites an
+earlier output.
+
+| report | module | what it shows |
+|---|---|---|
+| `latency_<preset>` | `dlmeval.report.latency` | paired request latency of B0, B1, B2, c0, B3 and B4 per model and task (request 0 and requests that compiled a graph are dropped) |
+| `accuracy` | `dlmeval.report.accuracy` | task accuracy on ws (full sets): B1, B2 and B4 against B0, paired per document |
+| `selector` | `dlmeval.select.evaluate` | each selection mode against the measured grid: oracle, regret, gain over c0 |
+| `config_cost` | `dlmeval.report.config_cost` | what configuring costs: the workflow's stages against exhaustive end-to-end tuning |
+| `replay`, `saturation` | `dlmeval.select.replay`, `dlmeval.report.saturation` | E2.1: what wider guessing would buy, replayed offline on the HF loops, against the measured grid |
+| `ablation` | `dlmeval.report.ablation` | E3.1–E3.5: each mechanism's paired net gain over its reference |
+| `ledger_<preset>_<model>`, `remaining` | `dlmeval.profile.analyze`, `.summary`, `dlmeval.report.remaining` | where a request's time goes, and what remains above the reference kernels (this page, below) |
+| `principles` | `dlmeval.paper.principles` | the analytical figures from the selector's inputs and the peaks |
+
+With `--paper-dir`, each report's JSON is also snapshotted into `<paper>/data/` with `PROVENANCE.tsv`, and the
+motivation, hardware and principles figures are regenerated into `<paper>/figures/` and `<paper>/tables/`.
+
+The rest of this page explains how a profiled request is turned into the remaining-cost table and figure. Each step reads only
 the output of the step before it, so you can re-run any step on its own:
 
 ```
@@ -21,9 +46,10 @@ dlmeval.report.remaining remaining.json, remaining.md, remaining.png (+ provenan
 
 ## 1. Profiling runs
 
-`python -m dlmeval.profile.run <model> --backend bare --artifact-dir <artifact> --task gsm8k --n 10
---max-new-tokens 256 --kind <kind> --out <root>/<config>/bare_gsm8k_256` runs the same N prompts three times, in
-three processes:
+`scripts/05_run.sh profile <model> <config>` runs `python -m dlmeval.profile.run <model> --backend bare --artifact-dir
+<artifact> --task gsm8k --n 10 --max-new-tokens 256 --kind <kind> --out <root>/<config>/bare_gsm8k_256` once per kind,
+where `<root>` is `<DLMEVAL_OUT>/profile/<preset>/<model>`. It runs the same N prompts three times, in three
+processes:
 
 | kind | what it records | used for |
 |---|---|---|
@@ -154,7 +180,7 @@ recoverable compiler overhead.
 
 ## 7. Checks against the workspace's own profiles
 
-These checks were run in Phase 5 on ws:
+These checks were run on ws when this repository was made:
 - **Nsight:** re-parsing 14 orin Nsight traces (`orin_fold`, `orin_attn_lastr`, `orin_multistep_long`) reproduces
   their stored `windows.json` exactly.
 - **orin ledger tables:** re-running analyze reproduces every table to within 2e-12 relative, when given the peaks

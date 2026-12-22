@@ -152,7 +152,7 @@ def from_runs(root: Path, hosts) -> tuple[dict, list[Path]]:
     out = {}
     for h in hosts:
         rs = [r for r in recs if r["host"] == h]
-        hs = [s for s in stages.get(h, []) if s.get("rc") == 0]
+        hs = [s for s in stages.get(h, []) if s.get("rc") == 0 and s.get("stage") != "build"]  # build: inventory
         if not rs and not hs:
             continue
         by_stage: dict = {}
