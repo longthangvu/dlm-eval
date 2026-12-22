@@ -69,10 +69,17 @@ def test_summary_pools_tasks_of_one_context(tmp_path):
 
 
 def test_summary_context_filter_and_peak_fallback(tmp_path):
-    (s,) = summary.summarize(_analyze_dir(tmp_path, memory={"mps_driver_allocated_peak_gib": 5.5}), "m4", context=1024,
-                             dims=lambda m: DIMS)
+    (s,) = summary.summarize(_analyze_dir(tmp_path, memory={"device_used_delta_peak_gib": None,
+                                                            "mps_driver_allocated_peak_gib": 5.5}),
+                             "m4", context=1024, dims=lambda m: DIMS)
     assert s["tasks"] == ["gsm8k"] and s["requests"] == 2 and s["context"] == 1024
     assert (s["peak_gib"], s["peak_source"]) == (5.5, "mps_driver_allocated_peak_gib")
+
+
+def test_summary_skips_an_unsampled_metal_peak(tmp_path):
+    (s,) = summary.summarize(_analyze_dir(tmp_path, memory={"mps_driver_allocated_peak_gib": 0.0}), "m4",
+                             dims=lambda m: DIMS)
+    assert (s["peak_gib"], s["peak_source"]) == (None, None)
 
 
 def test_summary_refuses_an_unknown_dtype(tmp_path):

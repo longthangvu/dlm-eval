@@ -20,7 +20,8 @@ Writes <out>/<model>.<preset>.<config>.json and provenance.json. Each summary:
     dtype_bytes                  2 for float16 / bfloat16 builds
     peak_gib, peak_source        peak device memory, max over the pooled untraced runs, and the key it came from:
                                  device_used_delta_peak_gib (bare: device memory above the pre-load baseline), else
-                                 mps_driver_allocated_peak_gib (Metal), else peak_reserved_gib (torch, CUDA)
+                                 mps_driver_allocated_peak_gib (Metal: the process's driver allocation, sampled every
+                                 8 requests; 0 = not sampled, skipped), else peak_reserved_gib (torch, CUDA)
     cells_ms                     {role: {cell: ms}} over all ledger groups (floor and headroom together), roles
                                  step | commit | refresh | prefill, plus {"request": {"setup": ms}}
     forwards                     [{kind, role, rows, past, count}], one entry per distinct (kind, role, rows, past)
@@ -62,7 +63,7 @@ def _csv(p: Path) -> list[dict]:
 def peak(extra: dict) -> tuple[float | None, str | None]:
     mem = extra.get("memory") or {}
     for k in PEAK_KEYS:
-        if mem.get(k) is not None:
+        if mem.get(k):  # 0: not sampled (the Metal figure is sampled every 8 requests; a shorter run records 0)
             return float(mem[k]), k
     return None, None
 

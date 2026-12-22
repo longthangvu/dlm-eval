@@ -130,7 +130,8 @@ This writes one `<model>.<preset>.<config>.json` per profile row, in the schema 
 (default 0, the generation-length runs). Peak memory is the largest of the pooled untraced runs, and the summary
 names the key it came from:
 1. `device_used_delta_peak_gib`: bare runs, device memory above the pre-load baseline;
-2. `mps_driver_allocated_peak_gib`: Metal;
+2. `mps_driver_allocated_peak_gib`: Metal, the process's Metal driver allocation. The runner samples it only
+   every 8 requests, so it is a sampled peak. A run of fewer than 8 requests records 0, which the summary skips;
 3. `peak_reserved_gib`: CUDA torch.
 
 ## 6. The four quantities
