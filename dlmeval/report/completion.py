@@ -320,7 +320,7 @@ def _status(exp, m, p, config, t, need, metric, reuse: Reuse, sched: dict) -> di
                      **{k: v for k, v in chk.items() if k not in ("ok", "equivalence_only", "reasons")})
     item = sched.get((m, p, config, t, need))
     fallback = "3b" if need is None and config in ("B0", "B1", "B2") else None  # the full sets again
-    if item is None and chk.get("equivalence_only"):
+    if item in (None, fallback) and chk.get("equivalence_only"):
         # everything but the runner gate holds: the cell counts once item 0 (the gate) passes for this runner
         return _cell(exp, m, p, config, t, metric, status="scheduled", item="0", historical=chk.get("run"),
                      detail="counts once the runner equivalence gate (item 0) passes; otherwise "
