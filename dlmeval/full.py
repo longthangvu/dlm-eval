@@ -89,8 +89,8 @@ def expand(item: dict, preset: str, only=()) -> list[steps.Step]:
             pass
         else:
             raise SystemExit(f"configs/runs.toml item {item['id']}: unknown kind {kind!r}")
-    if kind == "microbench" and models:
-        out.append(steps.microbench(preset, models))
+    if kind == "microbench" and models:  # one output for all the item's models: --model does not split it
+        out.append(steps.microbench(preset, item.get("models", list(configs.MODELS))))
     return out
 
 
