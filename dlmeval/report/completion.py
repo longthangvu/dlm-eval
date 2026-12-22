@@ -411,14 +411,17 @@ def build(ev: dict, hosts) -> dict:
     equiv = [{"preset": p, "model": m, "kind": k, **eq.check(m, p, k)} for p in hosts for m in configs.MODELS
              for k in ("hf", "compile", "bare")]
     counts = Counter(r["status"] for r in rows)
+    h = paths.history()
     return {"rows": rows, "repeats": reps, "equivalence": equiv, "counts": dict(counts),
-            "pass": counts.get("unassigned", 0) == 0}
+            "history": str(h) if h else None, "pass": counts.get("unassigned", 0) == 0}
 
 
 # --- output ----------------------------------------------------------------------------------------------------------
 def render(rep: dict) -> str:
     out = ["# Completion matrix", "", f"Protocol {protocol.load()['meta']['version']}. "
            f"**{'PASS' if rep['pass'] else 'FAIL'}**: {rep['counts'].get('unassigned', 0)} unassigned cells.", "",
+           *([f"Published runs: `{rep['history']}`.", ""] if rep.get("history") else
+             ["**DLMEVAL_HISTORY is not set: no published run can count.**", ""]),
            "| status | cells |", "|---|---|"]
     out += [f"| {k} | {v} |" for k, v in sorted(rep["counts"].items())]
     out += ["", "## By experiment, preset and status", "", "| experiment | preset | status | cells |", "|---|---|---|---|"]
