@@ -1,0 +1,40 @@
+# Peak bandwidth and matmul throughput per preset, for dlmeval.report.remaining.
+#
+# Two tiers, never mixed:
+#   documented  the vendor's documented figure. The only documented quantity is DRAM bandwidth: no datasheet of these
+#               three devices lists a dense BF16/FP16 matmul rate (the RTX 4500 Ada lists sparse FP8, the Orin NX
+#               module dense INT8), so `gemm_TFLOPs` is absent and the documented arithmetic time is not reported.
+#               weight-access time b*P / bw_GBps is the documented architectural bound.
+#   calibrated  measured achievable rates: the same formulas give an estimate, not a bound.
+#               orin bw and m4 gemm are the corrected values (the frozen selector profiles in data/selector keep
+#               74.4 GB/s and 2.45 TFLOP/s and are not changed): real kernels stream at 92.9 GB/s on orin, and at
+#               256 rows torch reaches 3.82 TFLOP/s on m4 where the 8192^3 matmul gave 2.45.
+#
+# Sources are recorded paths (history/ = the development results, read only).
+
+[ws.documented]
+bw_GBps = 432.0
+source = "RTX 4500 Ada datasheet memory bandwidth; recorded as data/selector/ws/*.json `datasheet`"
+
+[ws.calibrated]
+bw_GBps = 410.98
+gemm_TFLOPs = 123.91
+source = "history/report/20261207_ledger/peaks_ws.json (B_peak, F_peak); history/report/20261220_principles/peaks_check.json"
+
+[orin.documented]
+bw_GBps = 102.4
+source = "Jetson Orin NX 16 GB datasheet memory bandwidth; recorded as data/selector/orin/*.json `datasheet`"
+
+[orin.calibrated]
+bw_GBps = 92.85
+gemm_TFLOPs = 7.28
+source = "history/report/20261207_ledger/peaks_orin.json (B_peak 92.85: real kernels; the selector profiles' 74.4 is a copy benchmark); history/report/20261220_principles/peaks_check.json"
+
+[m4.documented]
+bw_GBps = 120.0
+source = "Apple M4 memory bandwidth; recorded as data/selector/m4/*.json `datasheet`"
+
+[m4.calibrated]
+bw_GBps = 105.88
+gemm_TFLOPs = 3.82
+source = "bw: history/report/20261207_ledger/peaks_m4.json (B_peak); gemm: best observed at 256 rows (Fast-dLLM v2 qkv, torch), history/m4/shapeinv_m4.json via history/report/20261220_principles/peaks_check.json (F_best 3.815); F_peak 2.45 (8192^3) is not used"

@@ -298,8 +298,14 @@ def test_calibration_workloads_replay_exactly():
     hist = paths.history()
     if hist is None or not (hist / "loop").is_dir():
         pytest.skip("DLMEVAL_HISTORY (with the loop logs) not set")
+    import torch
+
     for f in sorted((paths.REPO / "data" / "selector" / "workload").glob("*_calib*.json")):
         old = json.loads(f.read_text())
+        if old["model"] == "nemotron_diffusion" and not torch.cuda.is_available():
+            # its replay re-runs torch.topk to break ties as the loop did, which is device-dependent; the frozen
+            # workloads were replayed on CUDA (models/nemotron_diffusion/replay.py)
+            continue
         logs = [str(hist / pathlib.Path(r["log"]).relative_to("results")) for r in old["runs"]]
         new = R.replay(old["model"], logs, [0, 1, 2, 3], exact=True, workload=True, fold=old["fold"])
         for ro, rn in zip(old["runs"], new["runs"]):

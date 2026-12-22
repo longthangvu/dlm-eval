@@ -33,11 +33,11 @@ import argparse
 import datetime as dt
 import json
 import pathlib
-import random
 import re
 
 from dlmeval import paths as PATHS
 from dlmeval import presets
+from dlmeval.report.stats import mean, neg, paired  # noqa: F401  (re-exported for the tests)
 from dlmeval.select import configure as C
 from dlmeval.select import estimate as E
 
@@ -69,32 +69,6 @@ def load_freeze(data: pathlib.Path | None = None) -> tuple[dt.datetime, dict]:
     fz = json.loads(((data or PATHS.REPO / "data" / "selector") / "freeze.json").read_text(encoding="utf-8"))
     return (dt.datetime.fromisoformat(fz["accepted_at"]),
             {(h, m): dict(c) for h, ms in fz["choices"].items() for m, c in ms.items()})
-
-
-def mean(x) -> float:
-    x = list(x)
-    return sum(x) / len(x)
-
-
-def paired(a: dict, b: dict, n: int = 2000, seed: int = 0) -> dict:
-    """mean(a) / mean(b) - 1 over the common requests, with its 95% paired-bootstrap interval."""
-    ids = sorted(set(a) & set(b))
-    if not ids:
-        return {"delta": None, "ci": [None, None], "n": 0}
-    rng, v = random.Random(seed), []
-    for _ in range(n):
-        s = [ids[rng.randrange(len(ids))] for _ in ids]
-        v.append(sum(a[i] for i in s) / sum(b[i] for i in s) - 1)
-    v.sort()
-    return {"delta": sum(a[i] for i in ids) / sum(b[i] for i in ids) - 1, "ci": [v[int(0.025 * n)], v[int(0.975 * n)]],
-            "n": len(ids)}
-
-
-def neg(p: dict) -> dict:
-    """A latency change as a net reduction."""
-    if p["delta"] is None:
-        return {"net": None, "ci": [None, None], "n": 0}
-    return {"net": -p["delta"], "ci": [-p["ci"][1], -p["ci"][0]], "n": p["n"]}
 
 
 def restrict(per: dict, tasks) -> dict:

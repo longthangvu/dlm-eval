@@ -78,7 +78,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/profile/roofline.py` | `harness/profile/roofline.py` | copied |
 | `dlmeval/profile/run.py` | `harness/profile/run.py` | copied |
 | `dlmeval/profile/xctrace_parse.py` | `harness/profile/xctrace_parse.py` | copied |
-| `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | copied |
+| `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | `task_dir` also finds new run ids |
 | `dlmeval/report/gate.py` | `harness/eval/gate.py` | copied |
 | `dlmeval/report/latency.py` | `harness/eval/report_latency.py` | copied |
 | `dlmeval/report/rescore.py` | `harness/eval/rescore.py` | copied |
@@ -92,7 +92,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/select/compile_cost.py` | `harness/costmodel/compile_cost.py` | copied |
 | `dlmeval/select/configure.py` | `harness/costmodel/configure.py` | pruned: modes cost, argmax_g, gpu_only, host_width, fixed:tir (no rule10, default_graphs, fixed:sys); inputs from data/selector; no export or gate step (configs/<model>.toml holds the builds); output names the matching configuration |
 | `dlmeval/select/estimate.py` | `harness/costmodel/estimate.py` | copied |
-| `dlmeval/select/evaluate.py` | `harness/costmodel/evaluate.py` | the shipped modes; freeze from data/selector/freeze.json; grids from DLMEVAL_HISTORY; the cost section only with --logs |
+| `dlmeval/select/evaluate.py` | `harness/costmodel/evaluate.py` | the shipped modes; freeze from data/selector/freeze.json; grids from DLMEVAL_HISTORY; the cost section only with --logs; paired bootstrap moved to dlmeval/report/stats.py |
 | `dlmeval/select/kind_bench.py` | `harness/bare/kind_bench.py` | copied |
 | `dlmeval/select/log.py` | `harness/loopstudy/log.py` | copied |
 | `dlmeval/select/policy.py` | `harness/costmodel/policy.py` | copied |
@@ -114,7 +114,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `tests/test_select_configure.py` | `harness/tests/test_costmodel_configure.py` | pruned to the shipped modes; added the freeze and configuration-mapping checks |
 | `tests/test_select_estimate.py` | `harness/tests/test_costmodel_estimate.py` | copied |
 | `tests/test_select_evaluate.py` | `harness/tests/test_costmodel_evaluate.py` | the shipped modes; freeze.json |
-| `tests/test_select_replay.py` | `harness/tests/test_loopstudy.py` | pruned: no `multistep.width`; added --max-useful and the calibration-workload replay |
+| `tests/test_select_replay.py` | `harness/tests/test_loopstudy.py` | pruned: no `multistep.width`; added --max-useful and the calibration-workload replay (Nemotron's only with CUDA: its tie-breaking is device-dependent) |
 | `tests/test_select_workload.py` | `harness/tests/test_costmodel_workload.py` | copied |
 | `dlmeval/run/eval.sh` | `harness/eval/eval.sh` | pruned to the 7 tasks and the hf / bare backends |
 | `dlmeval/run/tasks/**` | `harness/eval/tasks/** (the 7 tasks)` | copied |
@@ -129,3 +129,9 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/envrecord.py` | new | |
 | `dlmeval/configs.py` | new | |
 | `dlmeval/cache.py (past_len from harness/profile/hooks.py)` | new | |
+| `dlmeval/report/stats.py` | `harness/costmodel/evaluate.py` (`paired`, `neg`, `mean`) | moved, unchanged |
+| `dlmeval/report/{saturation,config_cost,ablation,remaining,runs,prov}.py`, `dlmeval/stages.py` | new | the Phase 4 reports, the run resolver, report provenance and stage timings |
+| `configs/hardware.toml` | values from `results/report/20261207_ledger/peaks_*.json`, `results/report/20261220_principles/peaks_check.json` and the selector profiles' `datasheet` | documented and calibrated peaks, each with its source |
+| `tests/test_reports.py` | new | |
+| `dlmeval/paper/motivation.py`, `dlmeval/paper/hardware.py`, `dlmeval/paper/snapshot.py` | `paper/gen/{motivation,hardware,snapshot}.py` | `--paper-dir` (required; the workspace runs them with `../paper`); snapshot records sources via dlmeval.paths |
+| `dlmeval/paper/principles/{lib,analyze,figures,peaks_check}.py` | `results/report/20261220_principles/*.py` | inputs from DLMEVAL_HISTORY and data/selector; `--out` |

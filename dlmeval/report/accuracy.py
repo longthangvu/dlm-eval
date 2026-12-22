@@ -48,11 +48,22 @@ def holm(ps: list[float]) -> list[float]:
     return adj
 
 
-def task_dir(root: Path, task: str) -> Path | None:
+def _is_task(name: str, task: str) -> bool:
     # `<task>_<limit|full>`; the suffix has no underscore, so humaneval_* does not pick humaneval_plus_full
-    hits = sorted(p for p in root.glob(f"{task}_*") if p.is_dir() and p.name[len(task) + 1:].replace(".", "").isalnum())
+    return name.startswith(f"{task}_") and name[len(task) + 1:].replace(".", "").isalnum()
+
+
+def task_dir(root: Path, task: str) -> Path | None:
+    """The run of `task` under a configuration root: the historical layout `<root>/<task>_<limit|full>/`, else the
+    newest completed run id `<root>/<model>.<preset>.<config>.<task>_<n>.<time>.<hex>/` (dlmeval.manifest)."""
+    hits = sorted(p for p in root.glob(f"{task}_*") if p.is_dir() and _is_task(p.name, task))
     full = [p for p in hits if p.name == f"{task}_full"]
-    return (full or hits or [None])[0]
+    if full or hits:
+        return (full or hits)[0]
+    ids = sorted((p for p in root.glob("*.*.*.*.*.*") if p.is_dir() and _is_task(p.name.split(".")[3], task)
+                  and (p / "done.json").is_file() and json.loads((p / "done.json").read_text()).get("ok")),
+                 key=lambda p: p.name.split(".")[4])
+    return ids[-1] if ids else None
 
 
 def _secondary(task: str, run: Path) -> float | None:
