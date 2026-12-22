@@ -133,6 +133,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/cache.py (past_len from harness/profile/hooks.py)` | new | |
 | `dlmeval/report/stats.py` | `harness/costmodel/evaluate.py` (`paired`, `neg`, `mean`) | moved, unchanged |
 | `dlmeval/report/{saturation,config_cost,ablation,remaining,runs,prov}.py`, `dlmeval/stages.py` | new | the Phase 4 reports, the run resolver, report provenance and stage timings |
+| `dlmeval/memory.py`, `dlmeval/devtime.py`, `dlmeval/run/prefill.py`, `dlmeval/report/instrumentation.py` | new | Phase 8 instrumentation: per-request peak memory, stage device time, the prefill / decode split, and its identity and overhead report. Replaces Fast-dLLM v2's always-on prefill hook, which synchronized the device once in every request and recorded 0.0 when it never fired |
 | `configs/hardware.toml` | values from `results/report/20261207_ledger/peaks_*.json`, `results/report/20261220_principles/peaks_check.json` and the selector profiles' `datasheet` | documented and calibrated peaks, each with its source |
 | `tests/test_reports.py` | new | |
 | `dlmeval/profile/summary.py` | new | ledger summaries, the input of `dlmeval.report.remaining` |

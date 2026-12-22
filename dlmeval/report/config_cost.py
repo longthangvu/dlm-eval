@@ -157,9 +157,12 @@ def from_runs(root: Path, hosts) -> tuple[dict, list[Path]]:
             continue
         by_stage: dict = {}
         for s in hs:
-            by_stage.setdefault(s["stage"], [0.0, 0])
+            by_stage.setdefault(s["stage"], [0.0, 0, 0.0, 0])
             by_stage[s["stage"]][0] += s["wall_s"]
             by_stage[s["stage"]][1] += s.get("candidates") or 0
+            if s.get("device_busy_s") is not None:  # dlmeval.devtime: sampled utilization, an estimate
+                by_stage[s["stage"]][2] += s["device_busy_s"]
+                by_stage[s["stage"]][3] += 1
         builds: dict = {}
         for r in rs:
             b = r["build"]
@@ -177,7 +180,9 @@ def from_runs(root: Path, hosts) -> tuple[dict, list[Path]]:
             # a tuning database's time is recorded in every artifact built from it: count each database once
             "tuning": {db: s for db, s in {a["tune_db"]: a["tune_s"] or 0 for v in builds.values()
                                             for a in v.values() if a["tune_db"]}.items()},
-            "stages": {k: {"wall_s": v[0], "candidates": v[1]} for k, v in by_stage.items()}}
+            "stages": {k: {"wall_s": v[0], "candidates": v[1],
+                           "device_busy_s": {"s": v[2] if v[3] else None, "status": "estimate" if v[3] else "not timed",
+                                             "records": v[3]}} for k, v in by_stage.items()}}
     return out, inputs
 
 
@@ -219,7 +224,9 @@ def render(rep: dict) -> str:
                 "tuning (per database) | stages |", "|---|---|---|---|---|---|---|---|---|"]
         for h, v in rep["runs"].items():
             r, b = v["runs"], v["builds"]
-            st = ", ".join(f"{k} {s['wall_s'] / 60:.1f} min" for k, s in v["stages"].items()) or "–"
+            st = ", ".join(f"{k} {s['wall_s'] / 60:.1f} min" + (
+                f" (device ≈{s['device_busy_s']['s'] / 60:.1f} min, estimate)" if s["device_busy_s"]["s"] is not None
+                else "") for k, s in v["stages"].items()) or "–"
             out.append(f"| {h} | {r['grid'] / 60:.1f} min | {r['grid_candidates']} | {r['baselines_and_final'] / 60:.1f} min | "
                        f"{r['other'] / 60:.1f} min | {sum(x['distinct_exports'] for x in b.values())} | "
                        f"{sum(x['compile_s'] for x in b.values()) / 60:.1f} min | "

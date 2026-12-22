@@ -107,6 +107,7 @@ def make_runner(args):
     port = get(args.model)
     kw = {k: _value(v) for k, v in (a.split("=", 1) for a in args.arg)}
     kw.update(device=args.device, max_new_tokens=args.max_new_tokens, already_templated=True)
+    kw.setdefault("mem_sample_ms", 0)  # profiles keep their historical setup: no memory sampler thread
     if args.backend == "bare":  # the HF runner with the model call on a bare-TVM artifact: HF hooks apply
         from dlmeval.run.bare_runner import make_runner  # noqa: PLC0415
 

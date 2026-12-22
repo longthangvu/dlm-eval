@@ -13,6 +13,11 @@ from typing import Any
 from dlmeval.run import records
 
 
+def flag(v) -> bool:
+    """A runner argument as a boolean (lm-eval model_args arrive as strings or numbers)."""
+    return v not in (False, 0, None, "0", "False", "false", "off", "")
+
+
 _EMPTY_THINK = re.compile(r"\A\s*<think>\s*</think>\s*")
 
 class Runner:
@@ -37,7 +42,8 @@ class Runner:
         return [{"role": "system", "content": self.SYSTEM_PROMPT}] + list(messages)
 
     def __init__(self, hf_id: str, hf_revision: str | None, *, device: str = "cuda:0",
-                 max_new_tokens: int = 512, already_templated: bool = False, seed: int | None = None):
+                 max_new_tokens: int = 512, already_templated: bool = False, seed: int | None = None,
+                 instrumented=False, mem_sample_ms: float = 5.0):
         self.model_name = hf_id
         self.hf_revision = hf_revision
         self.device = device
@@ -46,6 +52,13 @@ class Runner:
         self.seed = seed
         self.tokenizer = None
         self.recorder = records.Recorder(hf_id, self.backend)
+        # instrumented: time the prefill forwards (dlmeval.run.prefill; two device syncs per prefill). Headline
+        # latency comes from uninstrumented runs
+        self.instrumented = flag(instrumented)
+        self.prefill_timer = None
+        # peak memory per request (dlmeval.memory; a host thread, no device sync); 0 turns it off
+        self.mem_sample_ms = float(mem_sample_ms)
+        self.memory = None
 
     # -- implemented by the model port ---------------------------------------------------------
 
@@ -79,6 +92,34 @@ class Runner:
 
     # -- shared --------------------------------------------------------------------------------
 
+    def _memory_start(self) -> None:
+        """Start the peak-memory sampler; its baseline is the counter now (call before the model loads)."""
+        if self.memory is not None or self.mem_sample_ms <= 0:
+            return
+        from dlmeval import memory  # noqa: PLC0415
+
+        self.memory = memory.Sampler(memory.for_device(self.device), self.mem_sample_ms).start()
+
+    def _instrument(self) -> None:
+        """Install the prefill timer (instrumented runs; after the model and any compiled forward are in place)."""
+        if not self.instrumented or self.prefill_timer is not None:
+            return
+        from dlmeval.run import prefill  # noqa: PLC0415
+
+        self.prefill_timer = prefill.PrefillTimer(self.model, self._prefill_classify(), self._sync)
+
+    def _prefill_classify(self):
+        """classify(call) -> kind: the port's profile spec (dlmeval.models.<port>.profile)."""
+        from dlmeval.run import prefill  # noqa: PLC0415
+
+        return prefill.classifier(self)
+
+    def _instrumentation_summary(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"instrumented": self.instrumented}
+        if self.memory is not None:
+            out["memory_sampler"] = self.memory.summary()
+        return out
+
     def prompt_ids(self, prompt: str) -> list[int]:
         """Token ids of a prompt: as given when already chat-templated (lm-eval
         --apply_chat_template), else wrapped in one user turn of the model's chat template."""
@@ -94,12 +135,22 @@ class Runner:
         max_new_tokens = self.max_new_tokens if max_new_tokens is None else int(max_new_tokens)
         ids = self.prompt_ids(prompt)
         state = self._request_metrics_begin()
+        if self.prefill_timer is not None:
+            self.prefill_timer.begin()
+        if self.memory is not None:
+            self.memory.begin()
         self._sync()
         start = time.perf_counter()
         out, metrics = self._generate(ids, max_new_tokens, **(gen_kwargs or {}))
         self._sync()
         latency = time.perf_counter() - start
         metrics = {**metrics, **self._request_metrics_end(state)}
+        if self.memory is not None:
+            peak = self.memory.end()
+            metrics.update(peak_mem_bytes=peak, peak_mem_above_baseline_bytes=peak - self.memory.baseline,
+                           peak_mem_counter=self.memory.counter.name, peak_mem_scope=self.memory.counter.scope)
+        if self.prefill_timer is not None:
+            metrics.update(self.prefill_timer.take())
         if "prefill_latency_s" in metrics:
             decode = max(latency - metrics["prefill_latency_s"], 0.0)
             metrics["decode_latency_s"] = decode
@@ -212,6 +263,7 @@ class HFRunner(Runner):
             from dlmeval import mps  # noqa: PLC0415
 
             mps.install_sdpa_short_query_guard()
+        self._memory_start()
         start = time.perf_counter()
         self._before_load()
         self.tokenizer = hf.tokenizer(self.model_name, self.hf_revision)
@@ -219,6 +271,7 @@ class HFRunner(Runner):
         self._after_load()
         self._maybe_compile()
         self._sync()
+        self._instrument()
         self.recorder.load_latency_s = time.perf_counter() - start
 
     def _maybe_compile(self) -> None:
@@ -304,7 +357,7 @@ class HFRunner(Runner):
             mem["mps_driver_allocated_peak_gib"] = round(self._mps_driver_peak / 2**30, 3)
         out = {"device": self.device, "device_name": name, "torch": torch.__version__,
                "transformers": transformers.__version__, "torch_dtype": str(self.torch_dtype),
-               "hf_revision": self.hf_revision, "memory": mem}
+               "hf_revision": self.hf_revision, "memory": mem, **self._instrumentation_summary()}
         if self.compile != "off":
             import os  # noqa: PLC0415
 

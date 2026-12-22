@@ -3,9 +3,6 @@ port's loop (multistep.py) when guesses are verified per forward."""
 
 from __future__ import annotations
 
-import time
-
-
 from dlmeval.run.runner import HFRunner
 
 from dlmeval.models.fast_dllm_v2 import config
@@ -77,43 +74,27 @@ class FastDLLMHFRunner(_Decoding, HFRunner):
         import torch  # noqa: PLC0415
 
         gen = self._request_gen(overrides)
-        start = time.perf_counter()
-        prefill: dict = {}
-
-        # The remote generate() calls the module once on the near-full prompt before its block
-        # loop (true prefill whenever the prompt exceeds a block); time that boundary.
-        def mark_prefill(*_args):
-            if "s" not in prefill:
-                self._sync()
-                prefill["s"] = time.perf_counter() - start
-                hook.remove()
-
-        hook = self.model.register_forward_hook(mark_prefill)
         stats = None
-        try:
-            if self.guesses or self.guesses_impl == "ours":
-                if not gen["use_block_cache"]:
-                    raise ValueError("guesses: use_block_cache only")
-                from dlmeval.run.multistep_driver import Stats  # noqa: PLC0415
+        if self.guesses or self.guesses_impl == "ours":
+            if not gen["use_block_cache"]:
+                raise ValueError("guesses: use_block_cache only")
+            from dlmeval.run.multistep_driver import Stats  # noqa: PLC0415
 
-                from dlmeval.models.fast_dllm_v2.multistep import generate  # noqa: PLC0415
+            from dlmeval.models.fast_dllm_v2.multistep import generate  # noqa: PLC0415
 
-                stats = Stats()
-                out = generate(self.model, torch.tensor([prompt_ids], device=self.model.device),
-                               max_new_tokens=max_new_tokens, mask_id=int(self.mask_id),
-                               threshold=gen["threshold"], small_block_size=gen["small_block_size"],
-                               block_size=self.block_size, stop_token=int(self.stop_token), top_p=gen["top_p"],
-                               temperature=gen["temperature"], guesses=self.guesses, stats=stats)
-            else:
-                out = self.model.generate(
-                    torch.tensor([prompt_ids], device=self.model.device), tokenizer=self.tokenizer,
-                    block_size=self.block_size, max_new_tokens=max_new_tokens, mask_id=int(self.mask_id),
-                    stop_token=int(self.stop_token), **gen,
-                )
-        finally:
-            hook.remove()
-        extra = {"prefill_latency_s": prefill.get("s", 0.0),
-                 **({"multistep": stats.summary()} if stats is not None else {})}
+            stats = Stats()
+            out = generate(self.model, torch.tensor([prompt_ids], device=self.model.device),
+                           max_new_tokens=max_new_tokens, mask_id=int(self.mask_id),
+                           threshold=gen["threshold"], small_block_size=gen["small_block_size"],
+                           block_size=self.block_size, stop_token=int(self.stop_token), top_p=gen["top_p"],
+                           temperature=gen["temperature"], guesses=self.guesses, stats=stats)
+        else:
+            out = self.model.generate(
+                torch.tensor([prompt_ids], device=self.model.device), tokenizer=self.tokenizer,
+                block_size=self.block_size, max_new_tokens=max_new_tokens, mask_id=int(self.mask_id),
+                stop_token=int(self.stop_token), **gen,
+            )
+        extra = {"multistep": stats.summary()} if stats is not None else {}
         return out[0][len(prompt_ids):].tolist(), extra
 
     def _loglikelihood(self, context_ids, continuation_ids):

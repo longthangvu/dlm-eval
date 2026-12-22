@@ -28,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-from dlmeval import artifact, configs, envrecord, manifest, paths, presets
+from dlmeval import artifact, configs, devtime, envrecord, manifest, paths, presets
 
 TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
 LM_EVAL_TASK = {"gsm8k": "gsm8k/gsm8k_local.yaml", "math500": "minerva_math/minerva_math500_local.yaml",
@@ -160,6 +160,7 @@ def main(argv=None) -> int:
         log = out / "log.txt"
         print(f"[suite] {time.strftime('%F %T')} {a.model} {preset} {cfg.name} {task} n={n or 'full'} -> {out}", flush=True)
         t0 = time.time()
+        busy = devtime.BusyTime().start()  # device busy time over the run (an estimate; dlmeval.devtime)
         for attempt in range(retries + 1):
             rc = run_slices(env, log, out, a.max_slices)
             if rc == 0 or attempt == retries or not is_oom(log):
@@ -168,7 +169,7 @@ def main(argv=None) -> int:
             print(f"[suite] {task}: transient OOM, retry {attempt + 1}/{retries}", flush=True)
         (out / f"env_end_{int(time.time())}.json").write_text(json.dumps(envrecord.record(), indent=2) + "\n")
         ok = rc == 0 and is_done(out)
-        timings = {"wall_s": round(time.time() - t0, 1), "attempts": attempt + 1}
+        timings = {"wall_s": round(time.time() - t0, 1), "attempts": attempt + 1, **busy.stop()}
         manifest.finish(out, ok=ok, timings=timings, failures=[] if ok else [f"rc={rc}"])
         print(f"[suite] {time.strftime('%F %T')} {task} rc={rc} {timings['wall_s'] / 3600:.2f} h", flush=True)
         if ok:

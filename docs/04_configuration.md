@@ -58,7 +58,9 @@ requirement.
 
 These are the steps that produced the frozen inputs on ws, orin and m4, in order. `<C>` is the machine's
 calibration directory. Wrap each command in `python -m dlmeval.stages <stage> --host <preset> --model <m> -- …` so
-that the configuration-cost report counts it.
+that the configuration-cost report counts it. The wrapper records the command's wall time, its peak RSS, and the
+device busy time. The busy time is integrated from sampled GPU utilization (`dlmeval/devtime.py`), so the report
+labels it an estimate.
 
 | stage | command |
 |---|---|

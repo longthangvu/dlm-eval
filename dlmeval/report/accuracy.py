@@ -65,9 +65,22 @@ def task_dir(root, task: str) -> Path | None:
     if hits:  # the most documents (full first); among equals, the first by name
         return sorted(hits, key=lambda p: -_documents(p.name))[0]
     ids = sorted((p for p in root.glob("*.*.*.*.*.*") if p.is_dir() and _is_task(p.name.split(".")[3], task)
-                  and (p / "done.json").is_file() and json.loads((p / "done.json").read_text()).get("ok")),
+                  and (p / "done.json").is_file() and json.loads((p / "done.json").read_text()).get("ok")
+                  and not instrumented(p)),
                  key=lambda p: (_documents(p.name.split(".")[3]), p.name.split(".")[4]))
     return ids[-1] if ids else None
+
+
+def instrumented(run: Path) -> bool:
+    """A run made with the runner argument instrumented=1 (prefill timing, dlmeval.run.prefill). Its latency carries
+    the instrumentation's syncs, so it is never a configuration's run here; its own report reads it by path."""
+    mf = run / "manifest.json"
+    if not mf.is_file():
+        return False
+    from dlmeval.run.runner import flag  # noqa: PLC0415
+
+    args = dict(a.split("=", 1) for a in json.loads(mf.read_text()).get("runner_args", "").split(",") if "=" in a)
+    return flag(args.get("instrumented", False))
 
 
 def _documents(task_n: str) -> float:

@@ -41,6 +41,39 @@ records the following:
 id, so no result is ever overwritten. Every document's metrics and every request's latency are kept
 (`lm_eval_requests.jsonl`).
 
+## Peak memory and instrumented runs
+
+Every request run samples **peak memory** (`dlmeval/memory.py`). A host thread reads one counter every 5 ms and
+never synchronizes the device. Its baseline is read before the model loads. Each request records:
+- `peak_mem_bytes`, the counter's largest value during the request;
+- `peak_mem_above_baseline_bytes`;
+- the counter's name and its scope.
+
+| host | counter | scope |
+|---|---|---|
+| ws (discrete CUDA GPU) | `nvml_used`: NVML device memory in use | device (the GPUs' other processes are recorded at start) |
+| orin (Jetson) | `meminfo_used`: `MemTotal − MemAvailable` | system, unified |
+| m4 (Metal) | `phys_footprint` of the process (Metal buffers included) | process |
+
+`python -m dlmeval.memory check --device <dev>` validates a host's counter. It allocates 1 GiB from torch, then 1 GiB
+from TVM. The counter, and the sampler's peak, must each move by 0.95–1.10 GiB. Runner argument `mem_sample_ms=0`
+turns the sampler off. Profiles (`dlmeval.profile.run`) run without it.
+
+**Instrumented runs** split each request into **prefill and decode**. Runner argument `instrumented=1` times every
+forward that the port's profile spec classifies as `prefill`, with a device sync before and after it
+(`dlmeval/run/prefill.py`). The request then records:
+- `prefill_latency_s` and `prefill_forwards`;
+- `decode_latency_s` = latency − prefill;
+- `decode_tokens_per_s`.
+
+The syncs cost time, so headline latency always comes from uninstrumented runs. The reports never pick a run with
+`instrumented=1` as a configuration's run. Run instrumented subsamples under a variant tag:
+
+```bash
+scripts/05_run.sh suite sdar B4@instr --tasks gsm8k --n 25 --args instrumented=1
+python -m dlmeval.report.instrumentation --ref off=<run> --cmp instr=<run> --out <new dir>   # identity, overhead, split
+```
+
 ## Pairing with the published runs
 
 With `DLMEVAL_HISTORY` set, the reports pair new runs with the published ones per (model, preset, configuration,
