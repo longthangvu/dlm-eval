@@ -1,0 +1,603 @@
+{
+  "host": "ws",
+  "model": "nemotron_diffusion",
+  "artifact": "artifacts/nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_tw_cap8k",
+  "mem_budget_gib": {
+    "value": 22.0,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 432.0,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": "29dd8bfc4c6b",
+  "peaks": {
+    "bw_GBps": {
+      "value": 411.0,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 123.9,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 18.9803,
+          "512": 19.0737,
+          "1024": 19.2946,
+          "2048": 19.7907,
+          "3072": 20.1868
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0366,
+          "512": 0.0027,
+          "1024": 0.0043,
+          "2048": 0.0063,
+          "3072": 0.0033
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 19.2248,
+          "512": 19.3155,
+          "1024": 19.5251,
+          "2048": 20.0346,
+          "3072": 20.4353
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0094,
+          "512": 0.0058,
+          "1024": 0.0043,
+          "2048": 0.0051,
+          "3072": 0.0027
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 17.0635,
+          "512": 17.1298,
+          "1024": 17.2625,
+          "2048": 17.5278,
+          "3072": 17.7932
+        },
+        "tier": "floor"
+      }
+    },
+    "commit": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 18.9914,
+          "512": 19.0796,
+          "1024": 19.3004,
+          "2048": 19.7949,
+          "3072": 20.1825
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0025,
+          "512": 0.0009,
+          "1024": 0.0101,
+          "2048": 0.0027,
+          "3072": 0.0026
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 19.2298,
+          "512": 19.3169,
+          "1024": 19.5247,
+          "2048": 20.0366,
+          "3072": 20.4332
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0031,
+          "512": 0.0034,
+          "1024": 0.0123,
+          "2048": 0.0104,
+          "3072": 0.0056
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 17.0635,
+          "512": 17.1298,
+          "1024": 17.2625,
+          "2048": 17.5278,
+          "3072": 17.7932
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 64,
+      "ms": {
+        "value": {
+          "256": 19.611,
+          "512": 19.7321,
+          "1024": 20.1818,
+          "2048": 20.7252,
+          "3072": 21.0227
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0122,
+          "512": 0.0062,
+          "1024": 0.0029,
+          "2048": 0.0117,
+          "3072": 0.0044
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 19.8244,
+          "512": 19.9566,
+          "1024": 20.3883,
+          "2048": 20.9436,
+          "3072": 21.2512
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0151,
+          "512": 0.0058,
+          "1024": 0.003,
+          "2048": 0.0041,
+          "3072": 0.0107
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 17.3746,
+          "512": 17.4409,
+          "1024": 17.5736,
+          "2048": 17.8389,
+          "3072": 18.1043
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 96,
+      "ms": {
+        "value": {
+          "256": 20.2677,
+          "512": 20.5016,
+          "1024": 20.9513,
+          "2048": 21.2945,
+          "3072": 21.7379
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0032,
+          "512": 0.0021,
+          "1024": 0.0137,
+          "2048": 0.0044,
+          "3072": 0.0026
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 20.5286,
+          "512": 20.7535,
+          "1024": 21.2279,
+          "2048": 21.5789,
+          "3072": 22.0119
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0052,
+          "512": 0.004,
+          "1024": 0.0111,
+          "2048": 0.0044,
+          "3072": 0.0044
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 17.6857,
+          "512": 17.752,
+          "1024": 17.8847,
+          "2048": 18.2026,
+          "3072": 18.5406
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 128,
+      "ms": {
+        "value": {
+          "256": 21.7907,
+          "512": 22.0374,
+          "1024": 22.449,
+          "2048": 23.0854,
+          "3072": 23.7322
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0087,
+          "512": 0.0083,
+          "1024": 0.0121,
+          "2048": 0.0143,
+          "3072": 0.0067
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 22.0708,
+          "512": 22.2759,
+          "1024": 22.7,
+          "2048": 23.3381,
+          "3072": 23.9848
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0089,
+          "512": 0.0122,
+          "1024": 0.0022,
+          "2048": 0.0064,
+          "3072": 0.0097
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 17.9968,
+          "512": 18.0631,
+          "1024": 18.2716,
+          "2048": 18.7222,
+          "3072": 19.1728
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 19.8708,
+          "128": 22.0844,
+          "256": 25.5926,
+          "512": 39.5706,
+          "1024": 77.4888
+        },
+        "tier": "measured"
+      },
+      "ms_nograph": {
+        "value": {
+          "64": 19.8669,
+          "128": 22.1347,
+          "256": 25.6564,
+          "512": 40.5498,
+          "1024": 78.1841
+        },
+        "tier": "measured"
+      }
+    },
+    "prefill_last": {
+      "ms": {
+        "value": {
+          "64": 19.7899,
+          "128": 21.9509,
+          "256": 24.9246,
+          "512": 37.6261,
+          "1024": 70.5714
+        },
+        "tier": "measured"
+      },
+      "ms_nograph": {
+        "value": {
+          "64": 19.793,
+          "128": 21.9822,
+          "256": 25.0162,
+          "512": 37.6763,
+          "1024": 71.5417
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "graph": {
+    "block": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3458,
+      "replay_saving_ms": 0.0885,
+      "static_bytes": 0,
+      "per_key_bytes": 4194304,
+      "keys": 12
+    },
+    "block_m1": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3155,
+      "replay_saving_ms": 0.1199,
+      "static_bytes": -1048576,
+      "per_key_bytes": 4597602,
+      "keys": 12
+    },
+    "block_m2": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3508,
+      "replay_saving_ms": 0.0993,
+      "static_bytes": -1874726,
+      "per_key_bytes": 4832248,
+      "keys": 12
+    },
+    "block_m3": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3209,
+      "replay_saving_ms": 0.1329,
+      "static_bytes": -3781228,
+      "per_key_bytes": 5609514,
+      "keys": 12
+    },
+    "commit": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3373,
+      "replay_saving_ms": 0.0937,
+      "static_bytes": 0,
+      "per_key_bytes": 4194304,
+      "keys": 12
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "model": "nemotron_diffusion",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+cuda_graph+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "marked",
+        "graph_kinds": [
+          "block",
+          "commit"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 40.7,
+        "lift_params_s": 33.0,
+        "tasks_static": 27,
+        "tasks_dynamic": 45,
+        "new_tasks": 61,
+        "reused_row_selection": false,
+        "applied_db": "results/tune/ws/nemotron_diffusion_bf16/selected_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "db_tune_s": 1014.0,
+        "so_bytes": 6661504,
+        "params_bytes": 7663359004,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "294de6e056f4 (dirty)"
+      },
+      {
+        "artifact": "nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_tw_cap8k",
+        "model": "nemotron_diffusion",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "commit",
+          "block_m1",
+          "block_m2",
+          "block_m3"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 50.9,
+        "lift_params_s": 34.3,
+        "tasks_static": 27,
+        "tasks_dynamic": 45,
+        "new_tasks": 61,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/nemotron_diffusion_bf16/selected_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "db_tune_s": 1014.0,
+        "so_bytes": 8889152,
+        "params_bytes": 7663359004,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 155.9,
+        "peak_rss_gib": 14.59,
+        "exit": 0,
+        "variant_of": "nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "so_ratio": 1.334,
+        "compile_ratio": 1.251
+      },
+      {
+        "artifact": "nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_ng",
+        "model": "nemotron_diffusion",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 38.6,
+        "lift_params_s": 33.3,
+        "tasks_static": 27,
+        "tasks_dynamic": 45,
+        "new_tasks": 61,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/nemotron_diffusion_bf16/selected_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "db_tune_s": 1014.0,
+        "so_bytes": 2778496,
+        "params_bytes": 7663359004,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 126.7,
+        "peak_rss_gib": 15.36,
+        "exit": 0,
+        "variant_of": "nemotron_diffusion_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_cap8k",
+        "so_ratio": 0.417,
+        "compile_ratio": 0.948
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 106496,
+    "kv_cap": 8192,
+    "kv_fixed_bytes": 872415232,
+    "params_bytes": 7663359004,
+    "rest_bytes": 408176872,
+    "rest_source": "results/costmodel/ws/policy/nemotron_diffusion_d3/untraced/profile_summary.json device_used_delta_peak_gib - params - KV(8192) - graphs (calibration run)",
+    "rest_tier": "measured"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 1.331,
+    "t_launch_us": 1.059,
+    "t_dev_op_us": 2.39,
+    "t_sync_us": 1.685,
+    "t_d2h_us": 3.878,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_tw_cap8k",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 274.832
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "nemotron_diffusion",
+    "steps_csv": "results/costmodel/ws/policy/summary/steps.csv",
+    "steps": 614,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "step|32": {
+          "median": 0.2447,
+          "n": 103
+        },
+        "step|64": {
+          "median": 0.2955,
+          "n": 17
+        },
+        "step|96": {
+          "median": 0.3757,
+          "n": 18
+        },
+        "step|128": {
+          "median": 0.5283,
+          "n": 476
+        }
+      },
+      "fit_rows": {
+        "a": 0.1409,
+        "b": 0.003
+      },
+      "median": 0.5267
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "step|32": {
+          "median": 1.2879,
+          "n": 103
+        },
+        "step|64": {
+          "median": 1.3507,
+          "n": 17
+        },
+        "step|96": {
+          "median": 1.5437,
+          "n": 18
+        },
+        "step|128": {
+          "median": 1.289,
+          "n": 476
+        }
+      },
+      "fit_rows": {
+        "a": 1.3112,
+        "b": -0.0001
+      },
+      "median": 1.2895
+    },
+    "exposed_host_other_ms": {
+      "commit": {
+        "ms": 0.6761,
+        "n": 66
+      },
+      "prefill": {
+        "ms": 0.7262,
+        "n": 10
+      }
+    },
+    "host_check": {
+      "hostcount_nemotron_diffusion_d0": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=0"
+        ],
+        "parts_ms": {
+          "ops": 0.2654,
+          "launches": 0.0438,
+          "syncs": 0.1023,
+          "d2h": 0.182
+        },
+        "e_host_ms": 0.5935,
+        "cpu_ms_profiled": 19.212
+      },
+      "hostcount_nemotron_diffusion_d1": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=1"
+        ],
+        "parts_ms": {
+          "ops": 0.1406,
+          "launches": 0.0757,
+          "syncs": 0.0077,
+          "d2h": 0.0172
+        },
+        "e_host_ms": 0.2412,
+        "cpu_ms_profiled": 18.967
+      },
+      "hostcount_nemotron_diffusion_d2": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=2"
+        ],
+        "parts_ms": {
+          "ops": 0.2009,
+          "launches": 0.1134,
+          "syncs": 0.0103,
+          "d2h": 0.023
+        },
+        "e_host_ms": 0.3476,
+        "cpu_ms_profiled": 19.594
+      },
+      "hostcount_nemotron_diffusion_d3": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=3"
+        ],
+        "parts_ms": {
+          "ops": 0.2596,
+          "launches": 0.1495,
+          "syncs": 0.0128,
+          "d2h": 0.0287
+        },
+        "e_host_ms": 0.4506,
+        "cpu_ms_profiled": 20.872
+      }
+    },
+    "host_check_measured_exposed_ms": 1.2895
+  }
+}

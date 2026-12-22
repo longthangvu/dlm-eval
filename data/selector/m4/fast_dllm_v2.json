@@ -1,0 +1,426 @@
+{
+  "host": "m4",
+  "model": "fast_dllm_v2",
+  "artifact": "artifacts/fast_dllm_v2_bare_fp16_m4_k0_k2_c1_k7_tir_rep_g3",
+  "mem_budget_gib": {
+    "value": 11.8,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 120.0,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": null,
+  "peaks": {
+    "bw_GBps": {
+      "value": 105.9,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 2.5,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 52.2919,
+          "512": 56.0089,
+          "1024": 58.2991,
+          "2048": 69.5338,
+          "3072": 76.545
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.3321,
+          "512": 0.222,
+          "1024": 0.2253,
+          "2048": 0.1649,
+          "3072": 0.0983
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 40.9189,
+          "512": 41.4933,
+          "1024": 42.6421,
+          "2048": 44.9397,
+          "3072": 47.2372
+        },
+        "tier": "floor"
+      }
+    },
+    "partial": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 36.6749,
+          "512": 37.3501,
+          "1024": 38.2326,
+          "2048": 44.0136,
+          "3072": 44.4697
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.0408,
+          "512": 0.0746,
+          "1024": 0.0628,
+          "2048": 0.1364,
+          "3072": 0.0389
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 29.5048,
+          "512": 29.6484,
+          "1024": 29.9356,
+          "2048": 30.51,
+          "3072": 31.0844
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m1": {
+      "rows": 16,
+      "ms": {
+        "value": {
+          "256": 39.1314,
+          "512": 39.9727,
+          "1024": 41.0348,
+          "2048": 47.1965,
+          "3072": 52.2548
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.2267,
+          "512": 0.1914,
+          "1024": 0.1612,
+          "2048": 0.1699,
+          "3072": 0.1073
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 29.8616,
+          "512": 30.1488,
+          "1024": 30.7232,
+          "2048": 31.872,
+          "3072": 33.0208
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m2": {
+      "rows": 24,
+      "ms": {
+        "value": {
+          "256": 54.2872,
+          "512": 55.1648,
+          "1024": 60.2031,
+          "2048": 67.0198,
+          "3072": 75.4768
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.1029,
+          "512": 0.1572,
+          "1024": 0.0729,
+          "2048": 0.197,
+          "3072": 0.1972
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 30.6757,
+          "512": 31.1065,
+          "1024": 31.9681,
+          "2048": 33.6913,
+          "3072": 35.4145
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m3": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 52.1779,
+          "512": 55.7732,
+          "1024": 58.5651,
+          "2048": 70.0385,
+          "3072": 77.0319
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.2531,
+          "512": 0.1699,
+          "1024": 0.1603,
+          "2048": 0.1959,
+          "3072": 0.2143
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 40.9189,
+          "512": 41.4933,
+          "1024": 42.6421,
+          "2048": 44.9397,
+          "3072": 47.2372
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 40,
+      "ms": {
+        "value": {
+          "256": 90.2643,
+          "512": 92.8076,
+          "1024": 98.3041,
+          "2048": 109.5283,
+          "3072": 119.0396
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 2.3766,
+          "512": 0.1217,
+          "1024": 0.4538,
+          "2048": 0.5597,
+          "3072": 0.7511
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 51.1711,
+          "512": 51.889,
+          "1024": 53.325,
+          "2048": 56.197,
+          "3072": 59.069
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 48,
+      "ms": {
+        "value": {
+          "256": 84.6983,
+          "512": 86.6039,
+          "1024": 94.9526,
+          "2048": 106.6295,
+          "3072": 120.8982
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.4621,
+          "512": 0.0896,
+          "1024": 0.294,
+          "2048": 0.173,
+          "3072": 0.2755
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 61.4322,
+          "512": 62.2938,
+          "1024": 64.017,
+          "2048": 67.4633,
+          "3072": 70.9097
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 56,
+      "ms": {
+        "value": {
+          "256": 98.0342,
+          "512": 102.9308,
+          "1024": 109.9951,
+          "2048": 127.0199,
+          "3072": 142.3181
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.4075,
+          "512": 0.1773,
+          "1024": 0.1462,
+          "2048": 0.0983,
+          "3072": 0.1352
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 71.7023,
+          "512": 72.7075,
+          "1024": 74.7179,
+          "2048": 78.7386,
+          "3072": 82.7594
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 116.4677,
+          "128": 230.8199,
+          "256": 461.0327,
+          "512": 945.9561,
+          "1024": 2035.2472
+        },
+        "tier": "measured"
+      }
+    },
+    "prefill_last": {
+      "ms": {
+        "value": {
+          "64": 106.0919,
+          "128": 204.7685,
+          "256": 405.7275,
+          "512": 833.1658,
+          "1024": 1806.6426
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "fast_dllm_v2_bare_fp16_m4_k0_k2_c1_k7_tir_rep_g3",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 20.1,
+        "lift_params_s": 7.6,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 124,
+        "reused_row_selection": false,
+        "applied_db": "results/tune/m4/fast_dllm_v2_fp16/selected_k0_k2_c1_k7_tir_rep_g3",
+        "db_tune_s": 2039.5,
+        "so_bytes": 5388936,
+        "params_bytes": 3554340132,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "50335768b584 (from SYNC_STAMP)"
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 28672,
+    "kv_cap": null,
+    "params_bytes": 3554340132,
+    "rest_bytes": 1252500712,
+    "rest_source": "results/m4/costmodel/m4/policy/fast_dllm_v2_bare_k0_k2_a1_c1_k7_tir_rep_g3/bare_gsm8k_256/untraced/profile_summary.json mps_driver_allocated_peak_gib - params - KV(385) - graphs (calibration run)",
+    "rest_tier": "measured"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 0.904,
+    "t_launch_us": 0.268,
+    "t_dev_op_us": 1.172,
+    "t_sync_us": 0.049,
+    "t_d2h_us": 158.078,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_fp16_m4_k0_k2_c1_k7_tir_fold_g3",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 37352.118
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "fast_dllm_v2",
+    "steps_csv": "results/m4/costmodel/m4/policy/summary/steps.csv",
+    "steps": 122,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 0.4924,
+          "n": 7
+        },
+        "full|24": {
+          "median": 0.7781,
+          "n": 10
+        },
+        "full|32": {
+          "median": 0.234,
+          "n": 89
+        },
+        "partial|8": {
+          "median": 0.2222,
+          "n": 16
+        }
+      },
+      "fit_rows": {
+        "a": 0.3976,
+        "b": -0.0039
+      },
+      "median": 0.2469
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 8.0591,
+          "n": 7
+        },
+        "full|24": {
+          "median": 8.6992,
+          "n": 10
+        },
+        "full|32": {
+          "median": 9.4485,
+          "n": 89
+        },
+        "partial|8": {
+          "median": 7.4357,
+          "n": 16
+        }
+      },
+      "fit_rows": {
+        "a": 6.7363,
+        "b": 0.0846
+      },
+      "median": 9.2288
+    },
+    "exposed_host_other_ms": {
+      "commit": {
+        "ms": 8.8668,
+        "n": 11
+      },
+      "prefill": {
+        "ms": 15.6718,
+        "n": 2
+      }
+    }
+  },
+  "reassembled": {
+    "from": "results/m4/costmodel/m4/fast_dllm_v2.json",
+    "by": "logs/costmodel/p5_m4_profiles.py"
+  }
+}

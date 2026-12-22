@@ -1,7 +1,7 @@
 """Host-side unit costs of a decoding loop. CUDA or MPS.
 
     python -m dlmeval.bench.hostops --host ws [--model sdar --artifact artifacts/<dir>] \
-        --out results/costmodel/ws/hostops.json
+        --out <C>/hostops.json      # <C>: the host's calibration directory
 
 The unit costs the estimator multiplies with dlmeval.profile.hostcount's counts per forward:
 
@@ -27,6 +27,8 @@ import json
 import pathlib
 import statistics
 import time
+
+from dlmeval import presets
 
 
 def _sync_fn(device: str):
@@ -117,8 +119,6 @@ def main(argv=None) -> None:
     args = p.parse_args(argv)
     import torch  # noqa: PLC0415
 
-    from dlmeval.select.kind_bench import _git  # noqa: PLC0415
-
     device = args.device or ("mps" if torch.backends.mps.is_available() and not torch.cuda.is_available()
                              else "cuda:0")
     res = {"host": args.host, "device": device, "torch": torch.__version__, **unit_costs(device, args.iters,
@@ -128,8 +128,7 @@ def main(argv=None) -> None:
             raise SystemExit("hostops --artifact needs --model")
         res["vm"] = {"model": args.model, "artifact": args.artifact,
                      **vm_call(args.model, args.artifact, device, repeats=args.repeats)}
-    res.update(workspace_commit=_git("rev-parse", "--short=12", "HEAD"),
-               tvm_commit=_git("-C", "tvm", "rev-parse", "--short=12", "HEAD"))
+    res.update(presets.provenance())
     for k, v in res.items():
         print(f"{k:18s} {v}")
     if args.out:

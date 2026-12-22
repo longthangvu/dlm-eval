@@ -1,14 +1,15 @@
-"""The evaluation report of the configuration selector (plan 20261218-ws-hw-aware-configuration, Phase 8).
+"""The evaluation report of the configuration selector over the measured grids.
 
-    python -m dlmeval.select.evaluate [--hosts ws orin m4] [--freeze <decision>] --out results/report/<date>_costmodel_eval
+    python -m dlmeval.select.evaluate [--hosts ws orin m4] [--logs <dir>] --out <new dir>
 
 Analysis only: it reads the measured grids, the frozen choices and the frozen inputs, and runs no model code. Choices come
-from the accepted `calibration-freeze` decision's table. The frozen selector is run once more only to list its screens, and
-must reproduce that table.
+from the calibration freeze (data/selector/freeze.json; modes cost, argmax_g, gpu_only, host_width and fixed:tir). The
+frozen selector is run once more only to list its screens, and must reproduce that table.
 
-  - Grids: results/<m>/ws/p{6,7}_* and results/<h>/<m>/<h>/p{6,7}_* (scripts/costmodel_p{6,7}.sh).
-  - Splits: `calibration` = gsm8k, humaneval; `heldout` = math500, mbpp, mbpp_plus, ifeval (the headline: protocol decision,
-    second amendment); `heldout3` = the same without mbpp_plus.
+  - Grids: the historical results (DLMEVAL_HISTORY): <m>/ws/p{6,7}_* and <h>/<m>/<h>/p{6,7}_*, one run per
+    (configuration, task) of 50 documents.
+  - Splits: `calibration` = gsm8k, humaneval; `heldout` = math500, mbpp, mbpp_plus, ifeval (the headline,
+    fixed by the calibration protocol); `heldout3` = the same without mbpp_plus.
   - Latency: request ids 1..49 of each task (request 0, the warm-up, is dropped); pairs are by request, and intervals are
     95% paired bootstraps. c0 = the choice of `fixed:tir`. net = 1 - T / T(c0).
   - Regret: T(choice) / T(best) - 1, best = the fastest gate-passing configuration of that split. The best is picked on the
@@ -18,6 +19,9 @@ must reproduce that table.
   - Same output: only the requests whose output equals c0's; not a random sample (short outputs are over-represented).
   - Predictions: the frozen estimator on the calibration requests. Held-out workloads are never replayed, so on held-out
     tasks only the net can be compared.
+
+  - Cost of selecting (section 6): only with --logs, the development step logs that timed the exports and benches;
+    dlmeval.report.config_cost reports the cost from the run records instead.
 
 Writes eval.json (everything), numbers.json ({key: {value, unit, source}}), report.md and per_doc.json (a cache of the
 per-document scores; delete it to score again).
@@ -31,13 +35,12 @@ import json
 import pathlib
 import random
 import re
-import subprocess
 
+from dlmeval import paths as PATHS
+from dlmeval import presets
 from dlmeval.select import configure as C
 from dlmeval.select import estimate as E
 
-ROOT = C.ROOT
-FREEZE = ".codex/thoughts/shared/decisions/20261219-ws-calibration-freeze.md"
 HOSTS = ("ws", "orin", "m4")
 KEYS = {"sdar": ("sdar", "sdar_nofold"), "nemotron_diffusion": ("nemotron_diffusion",), "fast_dllm_v2": ("fast_dllm_v2",)}
 NICE = {"sdar": "SDAR", "nemotron_diffusion": "Nemotron", "fast_dllm_v2": "Fast-dLLM v2"}
@@ -45,13 +48,13 @@ SPLITS = {"calibration": ("gsm8k", "humaneval"), "heldout": ("math500", "mbpp", 
           "heldout3": ("math500", "mbpp", "ifeval")}
 TASKS = SPLITS["calibration"] + SPLITS["heldout"]
 FULL_TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
-MODES = ("cost", "argmax_g", "gpu_only", "host_width", "rule10", "default_graphs", "fixed:sys", "fixed:tir")
+MODES = ("cost", "argmax_g", "gpu_only", "host_width", "fixed:tir")
 PEAK = {"ws": "device_used_delta_peak_gib", "orin": "device_used_peak_gib", "m4": "mps_driver_allocated_peak_gib"}
 NAME = re.compile(r"p[67]_(?P<key>.+?)_(?P<b>tw|ng|pl)_d(?P<d>\d)(?:_(?P<g>[a-z0-9_+-]+))?$")
 BUILD = {"tw": "twin", "ng": "ng", "pl": "plain"}
 
 
-# --- pure functions (harness/tests/test_costmodel_evaluate.py) -------------------------------------------------------
+# --- pure functions (tests/test_select_evaluate.py) ------------------------------------------------------------------
 def parse_run(name: str, model: str) -> dict | None:
     """A grid run's configuration; None for another model's run and for repeats."""
     m = NAME.match(name)
@@ -61,19 +64,11 @@ def parse_run(name: str, model: str) -> dict | None:
     return {"fold": model == "sdar" and m["key"] == "sdar", "d": int(m["d"]), "graphs": g, "build": BUILD[m["b"]]}
 
 
-def parse_freeze(text: str) -> tuple[dt.datetime, dict]:
-    """(acceptance time, {(host, model): {mode: label}}) of an accepted calibration-freeze decision."""
-    if not re.search(r"^status: accepted$", text, re.M):
-        raise ValueError("evaluate: the calibration freeze is not accepted")
-    at = dt.datetime.fromisoformat(re.search(r"Accepted by the user at:\*\* (\S+)", text)[1])
-    out, head = {}, None
-    for line in text.split("## Choices", 1)[1].splitlines():
-        cells = [x.strip().strip("`") for x in line.strip().strip("|").split("|")]
-        if cells[:2] == ["host", "model"]:
-            head = cells[2:]
-        elif head and len(cells) == 2 + len(head) and not set(cells[0]) <= set("-: "):
-            out[cells[0], cells[1]] = dict(zip(head, cells[2:]))
-    return at, out
+def load_freeze(data: pathlib.Path | None = None) -> tuple[dt.datetime, dict]:
+    """(acceptance time, {(host, model): {mode: label}}) of the calibration freeze."""
+    fz = json.loads(((data or PATHS.REPO / "data" / "selector") / "freeze.json").read_text(encoding="utf-8"))
+    return (dt.datetime.fromisoformat(fz["accepted_at"]),
+            {(h, m): dict(c) for h, ms in fz["choices"].items() for m, c in ms.items()})
 
 
 def mean(x) -> float:
@@ -167,13 +162,20 @@ def mcnemar(a: dict, b: dict) -> dict:
 
 
 # --- loading ---------------------------------------------------------------------------------------------------------
+def history() -> pathlib.Path:
+    h = PATHS.history()
+    if h is None:
+        raise SystemExit("evaluate: set DLMEVAL_HISTORY to the historical results directory")
+    return h
+
+
 def base_dir(host: str, model: str) -> pathlib.Path:
-    return ROOT / (f"results/{model}/{host}" if host == "ws" else f"results/{host}/{model}/{host}")
+    return history() / (f"{model}/{host}" if host == "ws" else f"{host}/{model}/{host}")
 
 
 def load_grid(host: str, model: str, at: dt.datetime) -> dict:
     """{label: cell}. A task's run may sit in p6_* or p7_*; held-out runs must have started after the freeze.
-    Configurations with calibration runs only (Phase 6's other graph sets) are not part of the grid."""
+    Configurations with calibration runs only (other graph sets) are not part of the grid."""
     out: dict = {}
     for p in sorted(base_dir(host, model).glob("p[67]_*")):
         c = parse_run(p.name, model)
@@ -193,7 +195,7 @@ def load_grid(host: str, model: str, at: dt.datetime) -> dict:
             rows = [json.loads(x) for x in (d / "lm_eval_requests.jsonl").read_text(encoding="utf-8").splitlines()]
             if len(rows) != 50:
                 raise ValueError(f"evaluate: {d} has {len(rows)} requests")
-            cell["runs"][t] = str(d.relative_to(ROOT))
+            cell["runs"][t] = str(d.relative_to(history()))
             cell["peaks"].append(s["memory"].get(PEAK[host]))
             cell["wall_s"][t] = s["total_elapsed_s"] + (s.get("load_latency_s") or 0.0)
             for r in rows:
@@ -203,7 +205,7 @@ def load_grid(host: str, model: str, at: dt.datetime) -> dict:
                     cell["ms"][t, i] = 1e3 * r["latency_s"]
                     cell["tokens"][t, i] = r["generated_tokens"]
                     cell["keys"][t, i] = (r.get("backend_metrics") or {}).get("bare_keys", {})
-    out = {k: v for k, v in out.items() if set(v["runs"]) - set(SPLITS["calibration"])}  # Phase 6's extra graph sets
+    out = {k: v for k, v in out.items() if set(v["runs"]) - set(SPLITS["calibration"])}  # calibration-only graph sets
     bad = {k: sorted(set(TASKS) - set(v["runs"])) for k, v in out.items() if set(TASKS) - set(v["runs"])}
     if bad:
         raise ValueError(f"evaluate: {host} {model}: incomplete cells {bad}")
@@ -221,7 +223,7 @@ class Scores:
         if run not in self.d:
             from dlmeval.report.gate import per_doc  # noqa: PLC0415
 
-            self.d[run] = {k: int(v) for k, v in per_doc(task, ROOT / run, "boxed").items()}
+            self.d[run] = {k: int(v) for k, v in per_doc(task, history() / run, "boxed").items()}
         return self.d[run]
 
     def save(self):
@@ -287,8 +289,7 @@ def evaluate_pair(host: str, model: str, choices: dict, at: dt.datetime, scores:
     return res
 
 
-WHY = {"argmax_g": "fewest forwards: ignores that wider ones cost more", "rule10": "a 10% threshold on the width",
-       "fixed:sys": "the width from the earlier 10% rule"}
+WHY = {"argmax_g": "fewest forwards: ignores that wider ones cost more"}
 
 
 def why(mode: str, a: dict, b: dict) -> str:
@@ -355,12 +356,13 @@ def prediction_error(pairs: list[dict]) -> list[dict]:
 
 
 def full_accuracy(scores: Scores) -> list[dict]:
-    """ws, the full task sets: the paper's sys rows (cost's fold and width, default graphs) against its tir rows and HF."""
+    """ws, the full task sets (historical): the paper's `sys` rows (cost's fold and width, default graphs) against its tir
+    rows and HF."""
     out = []
     for m in KEYS:
         for t in FULL_TASKS:
-            r = {x: f"results/{m}/ws/paper_{x}/{t}_full" for x in ("sys", "tir", "hf")}
-            if not all((ROOT / v / "lm_eval_summary.json").exists() for v in r.values()):
+            r = {x: f"{m}/ws/paper_{x}/{t}_full" for x in ("sys", "tir", "hf")}
+            if not all((history() / v / "lm_eval_summary.json").exists() for v in r.values()):
                 continue
             s = {x: scores.get(t, v) for x, v in r.items()}
             out.append({"model": m, "task": t, "vs_tir": mcnemar(s["sys"], s["tir"]), "vs_hf": mcnemar(s["sys"], s["hf"]),
@@ -391,8 +393,9 @@ def two_sided(a: dict, b: dict) -> float:
     return mcnemar_p(sum(a[i] and not b[i] for i in ids), sum(b[i] and not a[i] for i in ids))
 
 
-def costs(pairs: list[dict]) -> dict:
-    """Wall seconds of the selector's inputs per host, from the step logs; None where a step was not timed."""
+def costs(pairs: list[dict], ROOT: pathlib.Path) -> dict:
+    """Wall seconds of the selector's inputs per host, from the development step logs under ROOT (the directory that
+    holds logs/); None where a step was not timed."""
     def steps(*paths):
         out: dict = {}
         for p in paths:
@@ -413,7 +416,7 @@ def costs(pairs: list[dict]) -> dict:
     t = [dt.datetime.fromisoformat(re.search(rf"\[profile\] {w} (\S+)", pol)[1]) for w in ("start", "finished")]
     tune = {}
     for p in pairs:
-        prof = json.loads((ROOT / f"results/costmodel/{p['host']}/{p['model']}.json").read_text(encoding="utf-8"))
+        prof = json.loads((PATHS.REPO / f"data/selector/{p['host']}/{p['model']}.json").read_text(encoding="utf-8"))
         tune[p["host"], p["model"]] = max((a.get("db_tune_s") or 0 for a in prof["compile"]["artifacts"]), default=0)
     out = {"shared": {"traces_hf_s": sum(v for k, v in tr.items() if k.endswith("_hf")),
                       "traces_compiled_s": sum(v for k, v in tr.items() if not k.endswith("_hf")),
@@ -435,12 +438,11 @@ def costs(pairs: list[dict]) -> dict:
             out[h]["grid_calibration_s"] = sum(c["grid_s"]["calibration"] for p in ps for c in p["configs"].values())
             out[h]["grid_heldout_s"] = sum(c["grid_s"]["heldout"] for p in ps for c in p["configs"].values())
             out[h]["grid_configs"] = sum(len(p["configs"]) for p in ps)
-    v = ".codex/thoughts/shared/validations/20261219-{}-costmodel-p7a-{}.md"
-    out["selected_width_export"] = [
+    out["selected_width_export"] = [  # measured once by hand on the device (development validation notes)
         {"host": "orin", "model": "nemotron_diffusion", "wall_s": [268.6, 334.4], "relax_s": [54.4, 72.4],
-         "new_tasks": [31, 63], "source": v.format("orin", "orin")},
+         "new_tasks": [31, 63], "source": "orin calibration validation"},
         {"host": "m4", "model": "fast_dllm_v2", "wall_s": [57, 92], "relax_s": [12.5, 20.3], "new_tasks": [64, 124],
-         "source": v.format("ws", "crosshost")}]
+         "source": "cross-host calibration validation"}]
     return out
 
 
@@ -465,7 +467,7 @@ def table(head: list[str], rows: list[list]) -> list[str]:
 def render(ev: dict) -> str:
     P, md = ev["pairs"], ["# Evaluation of the hardware-aware configuration selector", "",
                           f"tvm_commit: `{ev['tvm_commit']}`. Freeze accepted {ev['freeze_at']}. Written by "
-                          "`harness/costmodel/evaluate.py`; its docstring defines every term.", ""]
+                          "`dlmeval/select/evaluate.py`; its docstring defines every term.", ""]
     md += ["## 1. Selector modes over the nine (model, host) pairs", ""]
     for s in SPLITS:
         md += [f"**{s}** ({', '.join(SPLITS[s])})", ""]
@@ -484,12 +486,11 @@ def render(ev: dict) -> str:
         md += [f"**{s}** (* beyond the CI)", ""]
         md += table(["host", "model", "mode", "choice", "net", "regret", "harmful"], rows)
     md += ["## 3. Latency and throughput, held-out", "",
-           "Throughput: generated tokens over request latency. It also moves with the output length. `today`: the paper's "
-           "current settings (`fixed:sys`).", ""]
+           "Throughput: generated tokens over request latency. It also moves with the output length.", ""]
     rows = []
     for p in P:
         s = p["splits"]["heldout"]
-        picks = (("c0", p["c0"]), ("today", p["choices"]["fixed:sys"]), ("selected", p["choices"]["cost"]), ("best", s["best"]))
+        picks = (("c0", p["c0"]), ("selected", p["choices"]["cost"]), ("best", s["best"]))
         for who, c in picks:
             x, so = p["configs"][c]["splits"]["heldout"], p["configs"][c]["same_output"]
             rows.append([p["host"], NICE[p["model"]], who, c, f"{x['T_ms']:.0f}", f"{x['tok_s']:.1f}", f"{x['tokens']:.0f}",
@@ -517,24 +518,25 @@ def render(ev: dict) -> str:
                          over(c["peak_gib"], m), f"{c['splits']['heldout']['captures']:.1f}"])
     md += table(["host", "model", "configuration", "peak GiB", "M-hat GiB", "budget", "predicted feasible", "measured",
                  "captures/request"], rows)
-    md += ["## 6. Cost of selecting", ""]
-    co, h_ = ev["costs"], lambda x: "not timed" if x is None else f"{x / 3600:.2f}"
-    md += table(["host", "exports h", "benches and profiles h", "calibration grid h (configurations)", "held-out grid h",
-                 "kernel tuning h (any configuration needs it)"],
-                [[h, h_(co[h]["exports_s"]), h_(co[h]["benches_s"]) + (
-                    f"; policy profile {h_(co[h]['policy_s'])}" if h == "m4" else ""),
-                  f"{h_(co[h]['grid_calibration_s'])} ({co[h]['grid_configs']})", h_(co[h]["grid_heldout_s"]),
-                  ", ".join(f"{NICE[m]} {h_(v)}" for m, v in co[h]["tuning_s"].items())] for h in ev["hosts"]])
-    sh = co["shared"]
-    md += [f"Once for all hosts, on ws: HF traces {sh['traces_hf_s'] / 60:.1f} min, compiled traces (for sigma only) "
-           f"{sh['traces_compiled_s'] / 60:.1f} min, replay {sh['replay_s'] / 60:.1f} min.", "",
-           *([f"m4: {co['m4']['note']}. Nemotron's guesses = 1 build was exported for it, "
-              f"{h_(co['m4']['nemotron_g1_export_s'])} h with the kernel selection.", ""] if "m4" in ev["hosts"] else []),
-           "Exporting only the selected width, against guesses = 3:", ""]
-    md += table(["host", "model", "export wall s", "Relax compile s", "static tasks new to the tuning database"],
-                [[x["host"], NICE[x["model"]], *(f"{x[k][0]} / {x[k][1]} ({x[k][0] / x[k][1]:.2f})"
-                                                 for k in ("wall_s", "relax_s", "new_tasks"))]
-                 for x in co["selected_width_export"]])
+    if ev["costs"] is not None:
+        md += ["## 6. Cost of selecting", ""]
+        co, h_ = ev["costs"], lambda x: "not timed" if x is None else f"{x / 3600:.2f}"
+        md += table(["host", "exports h", "benches and profiles h", "calibration grid h (configurations)", "held-out grid h",
+                     "kernel tuning h (any configuration needs it)"],
+                    [[h, h_(co[h]["exports_s"]), h_(co[h]["benches_s"]) + (
+                        f"; policy profile {h_(co[h]['policy_s'])}" if h == "m4" else ""),
+                      f"{h_(co[h]['grid_calibration_s'])} ({co[h]['grid_configs']})", h_(co[h]["grid_heldout_s"]),
+                      ", ".join(f"{NICE[m]} {h_(v)}" for m, v in co[h]["tuning_s"].items())] for h in ev["hosts"]])
+        sh = co["shared"]
+        md += [f"Once for all hosts, on ws: HF traces {sh['traces_hf_s'] / 60:.1f} min, compiled traces (for sigma only) "
+               f"{sh['traces_compiled_s'] / 60:.1f} min, replay {sh['replay_s'] / 60:.1f} min.", "",
+               *([f"m4: {co['m4']['note']}. Nemotron's guesses = 1 build was exported for it, "
+                  f"{h_(co['m4']['nemotron_g1_export_s'])} h with the kernel selection.", ""] if "m4" in ev["hosts"] else []),
+               "Exporting only the selected width, against guesses = 3:", ""]
+        md += table(["host", "model", "export wall s", "Relax compile s", "static tasks new to the tuning database"],
+                    [[x["host"], NICE[x["model"]], *(f"{x[k][0]} / {x[k][1]} ({x[k][0] / x[k][1]:.2f})"
+                                                     for k in ("wall_s", "relax_s", "new_tasks"))]
+                     for x in co["selected_width_export"]])
     md += ["## 7. Generation quality", "", "50 documents per task, lost / gained against c0. The gate has little power at this size.",
            ""]
     rows = []
@@ -621,23 +623,27 @@ def numbers(ev: dict, src: str) -> dict:
     for x in ev["borrowed"]:
         if x["measured"]:
             put(f"{x['host']}.{x['model']}.borrowed_from_{x['from']}", {k: x[k] for k in ("slower", "ci", "net")}, "fraction")
-    for h in ev["hosts"]:
-        for k in ("exports_s", "benches_s", "grid_calibration_s", "grid_heldout_s"):
-            put(f"{h}.cost.{k}", ev["costs"][h][k], "s")
-    for k in ("traces_hf_s", "traces_compiled_s", "replay_s"):
-        put(f"shared.cost.{k}", ev["costs"]["shared"][k], "s")
+    if ev["costs"] is not None:
+        for h in ev["hosts"]:
+            for k in ("exports_s", "benches_s", "grid_calibration_s", "grid_heldout_s"):
+                put(f"{h}.cost.{k}", ev["costs"][h][k], "s")
+        for k in ("traces_hf_s", "traces_compiled_s", "replay_s"):
+            put(f"shared.cost.{k}", ev["costs"]["shared"][k], "s")
     return n
 
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--hosts", nargs="+", default=list(HOSTS), choices=HOSTS)
-    p.add_argument("--freeze", default=FREEZE)
-    p.add_argument("--out", required=True)
+    p.add_argument("--data", default=None, help="selector data directory (default: data/selector)")
+    p.add_argument("--logs", default=None, help="the directory holding the development logs/ (section 6)")
+    p.add_argument("--out", required=True, help="a new directory (or one holding only per_doc.json)")
     a = p.parse_args(argv)
-    out = ROOT / a.out
+    out = pathlib.Path(a.out)
+    if (out / "eval.json").exists():
+        raise SystemExit(f"evaluate: {out}/eval.json exists (results are never overwritten)")
     out.mkdir(parents=True, exist_ok=True)
-    at, ch = parse_freeze((ROOT / a.freeze).read_text(encoding="utf-8"))
+    at, ch = load_freeze(pathlib.Path(a.data) if a.data else None)
     scores = Scores(out / "per_doc.json")
     pairs = []
     for h in a.hosts:
@@ -648,18 +654,17 @@ def main(argv=None) -> None:
     bor = borrowed(pairs)
     for q in pairs:
         del q["borrowed_cells"]
-    commit = subprocess.run(["git", "-C", str(ROOT / "tvm"), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
-                            check=True).stdout.strip()
-    ev = {"tvm_commit": commit, "freeze": a.freeze, "freeze_at": at.isoformat(), "hosts": a.hosts, "pairs": pairs,
+    ev = {"tvm_commit": presets.provenance()["tvm_commit"], "freeze": "data/selector/freeze.json",
+          "freeze_at": at.isoformat(), "hosts": a.hosts, "pairs": pairs,
           "summary": {s: summarize([q["splits"][s] for q in pairs]) for s in SPLITS},
           "prediction_error": prediction_error(pairs), "borrowed": bor, "full_accuracy": (fa := full_accuracy(scores)),
           "pooled_quality": pooled_quality(fa),
-          "costs": costs(pairs)}
+          "costs": costs(pairs, pathlib.Path(a.logs)) if a.logs else None, **presets.provenance()}
     scores.save()
     (out / "eval.json").write_text(json.dumps(ev, indent=1) + "\n", encoding="utf-8")
-    (out / "numbers.json").write_text(json.dumps(numbers(ev, f"{a.out}/eval.json"), indent=1) + "\n", encoding="utf-8")
+    (out / "numbers.json").write_text(json.dumps(numbers(ev, f"{out.name}/eval.json"), indent=1) + "\n", encoding="utf-8")
     (out / "report.md").write_text(render(ev) + "\n", encoding="utf-8")
-    print("wrote", a.out)
+    print("wrote", out)
 
 
 if __name__ == "__main__":

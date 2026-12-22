@@ -1,14 +1,12 @@
 """A host's target execution profile for one model.
 
     python -m dlmeval.select.profile --host ws --model sdar \
-        --kinds results/costmodel/ws/kinds_sdar.json --hostops results/costmodel/ws/hostops.json \
-        --compile results/costmodel/ws/compile.json --peaks results/report/peaks_ws.json \
-        [--policy results/costmodel/ws/policy_sdar.json] [--nograph-kinds results/costmodel/ws/kinds_sdar_ng.json] \
-        [--graph results/costmodel/ws/graph_sdar_*.json] \
-        --out results/costmodel/ws/sdar.json
+        --kinds <C>/kinds_sdar.json --hostops <C>/hostops.json --compile <C>/compile.json --peaks <C>/peaks.json \
+        [--policy <C>/policy_sdar.json] [--nograph-kinds <C>/kinds_sdar_ng.json] [--graph <C>/graph_sdar_*.json] \
+        --out <C>/sdar.json            # <C>: the host's calibration directory (scripts/04_calibrate.sh)
 
 Every cost term carries a `tier`:
-  - `bound`: the vendor datasheet (hosts.toml `datasheet_*` keys; only where entered);
+  - `bound`: the vendor datasheet (configs/presets.toml `datasheet_*` keys; only where entered);
   - `floor`: the calibrated achievable roofline (peaks.json through dlmeval.profile.roofline);
   - `measured`: a bench on this host (kind_bench, hostops, the calibration profile).
 Inputs (all JSON written by their own tools): `--kinds` is kind_bench on the twin artifact with
@@ -26,12 +24,8 @@ import ast
 import json
 import pathlib
 
-try:
-    import tomllib
-except ImportError:  # Python < 3.11 (orin)
-    import tomli as tomllib
-
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from dlmeval import paths as P
+from dlmeval import presets
 
 
 def _load(path: str | None) -> dict | None:
@@ -39,9 +33,7 @@ def _load(path: str | None) -> dict | None:
 
 
 def _bare_config(artifact: str) -> dict:
-    meta = json.loads((ROOT / artifact / "artifact.json").read_text(encoding="utf-8")
-                      if not pathlib.Path(artifact).is_absolute()
-                      else (pathlib.Path(artifact) / "artifact.json").read_text(encoding="utf-8"))
+    meta = json.loads((P.artifact(artifact) / "artifact.json").read_text(encoding="utf-8"))
     cfg = meta["bare_config"]
     return ast.literal_eval(cfg) if isinstance(cfg, str) else cfg
 
@@ -75,13 +67,14 @@ def calibration_rest(prof: dict, run_dir: str, peak_key: str) -> tuple[int, str]
 def assemble(host: str, model: str, kinds: dict, hostops: dict | None = None, compile_: dict | None = None,
              peaks: dict | None = None, policy: dict | None = None, nograph: dict | None = None,
              rest: tuple[int, str] | None = None) -> dict:
-    hcfg = tomllib.loads((ROOT / "hosts.toml").read_text(encoding="utf-8"))["hosts"][host]
+    hcfg = presets.get(host)
     sheet = {k[len("datasheet_"):]: v for k, v in hcfg.items() if k.startswith("datasheet_")}
     prof: dict = {
         "host": host, "model": model, "artifact": kinds["artifact"],
         "mem_budget_gib": {"value": hcfg.get("mem_budget_gib"), "tier": "bound"},
         "datasheet": {k: {"value": v, "tier": "bound"} for k, v in sheet.items()},
-        "tvm_commit": kinds.get("tvm_commit"), "workspace_commit": kinds.get("workspace_commit"),
+        "tvm_commit": kinds.get("tvm_commit"),
+        "code_commit": kinds.get("code_commit", kinds.get("workspace_commit")),
     }
     cfg = _bare_config(kinds["artifact"]) if peaks else None
     if peaks:
@@ -150,7 +143,7 @@ def main(argv=None) -> None:
                         "kind's in one process)")
     p.add_argument("--rest-bytes", type=int, default=None,
                    help="device memory beyond params + KV + graphs (context, workspace, pool), measured as a run's "
-                        "peak minus those terms (Phase 4: results/report/20261218_costmodel_p4/check.json)")
+                        "peak minus those terms")
     p.add_argument("--rest-source", default=None)
     p.add_argument("--out", required=True)
     a = p.parse_args(argv)

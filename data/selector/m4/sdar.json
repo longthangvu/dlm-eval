@@ -1,0 +1,318 @@
+{
+  "host": "m4",
+  "model": "sdar",
+  "artifact": "artifacts/sdar_bare_fp16_m4_k0_k2_c1_k7_tir_fold_g3",
+  "mem_budget_gib": {
+    "value": 11.8,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 120.0,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": null,
+  "peaks": {
+    "bw_GBps": {
+      "value": 105.9,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 2.5,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 4,
+      "ms": {
+        "value": {
+          "256": 37.2218,
+          "512": 38.1645,
+          "1024": 43.2813,
+          "2048": 50.0286,
+          "3072": 55.3218
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.7355,
+          "512": 0.5673,
+          "1024": 0.0658,
+          "2048": 0.1195,
+          "3072": 0.3327
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 32.8867,
+          "512": 33.164,
+          "1024": 33.7186,
+          "2048": 34.8278,
+          "3072": 35.9369
+        },
+        "tier": "floor"
+      }
+    },
+    "fold": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 38.1863,
+          "512": 39.0746,
+          "1024": 44.357,
+          "2048": 51.3931,
+          "3072": 57.0094
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.1057,
+          "512": 0.2051,
+          "1024": 0.107,
+          "2048": 0.2466,
+          "3072": 0.3491
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 32.998,
+          "512": 33.2753,
+          "1024": 33.8299,
+          "2048": 34.9391,
+          "3072": 36.0482
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 38.2882,
+          "512": 39.1777,
+          "1024": 44.3494,
+          "2048": 51.2277,
+          "3072": 56.8762
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.8211,
+          "512": 0.747,
+          "1024": 0.2055,
+          "2048": 0.544,
+          "3072": 0.1867
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 32.998,
+          "512": 33.2753,
+          "1024": 33.8299,
+          "2048": 34.9391,
+          "3072": 36.0482
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 12,
+      "ms": {
+        "value": {
+          "256": 40.7957,
+          "512": 41.785,
+          "1024": 46.9614,
+          "2048": 54.0043,
+          "3072": 59.7863
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.2538,
+          "512": 0.1008,
+          "1024": 0.2265,
+          "2048": 0.1337,
+          "3072": 0.0638
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 33.1093,
+          "512": 33.3866,
+          "1024": 33.9552,
+          "2048": 35.104,
+          "3072": 36.2528
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 16,
+      "ms": {
+        "value": {
+          "256": 41.3015,
+          "512": 42.1586,
+          "1024": 47.4757,
+          "2048": 54.6018,
+          "3072": 60.5209
+        },
+        "tier": "measured",
+        "graphs": "none",
+        "spread": {
+          "256": 0.3252,
+          "512": 0.1234,
+          "1024": 0.1013,
+          "2048": 0.1104,
+          "3072": 0.7225
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 33.2981,
+          "512": 33.6811,
+          "1024": 34.4469,
+          "2048": 35.9786,
+          "3072": 37.5104
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 122.2059,
+          "128": 236.2005,
+          "256": 476.4078,
+          "512": 1004.5315,
+          "1024": 2218.4276
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "sdar_bare_fp16_m4_k0_k2_c1_k7_tir_fold_g3",
+        "model": "sdar",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+fold+guesses3+gqa_stack",
+        "adaptations": [
+          "fold",
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 13.3,
+        "lift_params_s": 7.4,
+        "tasks_static": 32,
+        "tasks_dynamic": 42,
+        "new_tasks": 90,
+        "reused_row_selection": false,
+        "applied_db": "results/tune/m4/sdar_fp16/selected_k0_k2_c1_k7_tir_fold_g3",
+        "db_tune_s": 1062.9,
+        "so_bytes": 3512376,
+        "params_bytes": 4063536152,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "50335768b584 (from SYNC_STAMP)"
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 114688,
+    "kv_cap": null,
+    "params_bytes": 4063536152,
+    "rest_bytes": 1849230819,
+    "rest_source": "results/m4/costmodel/m4/policy/sdar_bare_k0_k2_a1_c1_k7_tir_fold_g3/bare_gsm8k_256/untraced/profile_summary.json mps_driver_allocated_peak_gib - params - KV(368) - graphs (calibration run)",
+    "rest_tier": "measured"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 0.904,
+    "t_launch_us": 0.268,
+    "t_dev_op_us": 1.172,
+    "t_sync_us": 0.049,
+    "t_d2h_us": 158.078,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_fp16_m4_k0_k2_c1_k7_tir_fold_g3",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 37352.118
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "sdar",
+    "steps_csv": "results/m4/costmodel/m4/policy/summary/steps.csv",
+    "steps": 148,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "merged|8": {
+          "median": 0.4408,
+          "n": 70
+        },
+        "step|4": {
+          "median": 0.2788,
+          "n": 32
+        },
+        "step|8": {
+          "median": 0.403,
+          "n": 23
+        },
+        "step|12": {
+          "median": 0.6767,
+          "n": 23
+        }
+      },
+      "fit_rows": {
+        "a": 0.0601,
+        "b": 0.0485
+      },
+      "median": 0.4346
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "merged|8": {
+          "median": 9.8761,
+          "n": 70
+        },
+        "step|4": {
+          "median": 9.3112,
+          "n": 32
+        },
+        "step|8": {
+          "median": 9.6112,
+          "n": 23
+        },
+        "step|12": {
+          "median": 9.618,
+          "n": 23
+        }
+      },
+      "fit_rows": {
+        "a": 9.3055,
+        "b": 0.0473
+      },
+      "median": 9.6699
+    },
+    "exposed_host_other_ms": {
+      "prefill": {
+        "ms": 10.6414,
+        "n": 2
+      }
+    }
+  },
+  "reassembled": {
+    "from": "results/m4/costmodel/m4/sdar.json",
+    "by": "logs/costmodel/p5_m4_profiles.py"
+  }
+}

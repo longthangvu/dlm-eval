@@ -1,5 +1,5 @@
-"""dlmeval.select (plan 20261212, Phase 2): the guess simulation, unit grouping and the ports'
-replay policies, on synthetic logs (no model)."""
+"""dlmeval.select.replay: the guess simulation, unit grouping and the ports' replay policies, on synthetic logs (no
+model); and the calibration workloads of the freeze, replayed from the historical logs."""
 
 from __future__ import annotations
 
@@ -277,3 +277,32 @@ def test_accept_eq_equals_old_acceptance():
             new = driver.read(driver.accept_eq(chain, reached))
             assert driver.leading(new) == driver.leading(old)
             assert new == old
+
+
+def test_max_useful_is_the_widest_confirmed_chain():
+    const = trajectory([1, 2, 3, 4, 5, 6], [[0.6, 0.5, 0.4, 0.3, 0.2, 0.1]] * 6)  # every stale guess is right
+    flip = trajectory([1, 2, 3, 4], [[0.4, 0.3, 0.2, 0.1], [0.0, 0.1, 0.2, 0.3], [0.0, 0.3, 0.1, 0.0], [0.0] * 4])
+    u = R.useful([const, flip], top1_policy, {"mask_id": M})
+    # const: forward 1 on s0, forward 2 on s1 confirms s2..s5 (4 guesses: the unit's last state needs no guess)
+    assert u["longest_unit_states"] == 6 and u["max_confirmed"] == 4
+    assert u["confirmed_per_forward"] == {"0": 3, "4": 1}
+
+
+def test_calibration_workloads_replay_exactly():
+    """d = 0..3 on the calibration logs gives the frozen workloads field for field (forwards, G, compiled keys)."""
+    import json
+    import pathlib
+
+    from dlmeval import paths
+
+    hist = paths.history()
+    if hist is None or not (hist / "loop").is_dir():
+        pytest.skip("DLMEVAL_HISTORY (with the loop logs) not set")
+    for f in sorted((paths.REPO / "data" / "selector" / "workload").glob("*_calib*.json")):
+        old = json.loads(f.read_text())
+        logs = [str(hist / pathlib.Path(r["log"]).relative_to("results")) for r in old["runs"]]
+        new = R.replay(old["model"], logs, [0, 1, 2, 3], exact=True, workload=True, fold=old["fold"])
+        for ro, rn in zip(old["runs"], new["runs"]):
+            for d, vo in ro["depths"].items():
+                vn = {k: v for k, v in rn["depths"][d].items() if k not in ("accepted", "accepted_by_position")}
+                assert vn == vo, (f.name, ro["log"], d)

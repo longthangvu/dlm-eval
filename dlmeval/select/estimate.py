@@ -1,7 +1,7 @@
 """Request latency and peak memory of a decoding configuration.
 
-    python -m dlmeval.select.estimate sdar --profile results/costmodel/ws/sdar.json \
-        --workload results/costmodel/workload/sdar_256_fold.json --d 2 [--graphs default|none|a+b] [--nograph] \
+    python -m dlmeval.select.estimate sdar --profile data/selector/ws/sdar.json \
+        --workload data/selector/workload/sdar_calib_fold.json --d 2 [--graphs default|none|a+b] [--nograph] \
         [--base-d 0 --base-graphs default] [--transfer-sigma 0.0] [--host-rel 0.25] [--out est.json]
 
 Inputs: a workload (`dlmeval.select.replay --exact --workload`, one per (logs, fold); its runs hold one
@@ -34,7 +34,7 @@ run); the workload's observed per-request max is reported beside it.
 sigma(net), root sum of squares of:
   - boot: a paired request bootstrap of net (the progress uncertainty: which requests, so which G);
   - bench: the kind benches' repeat spread, propagated with a kind's error shared by c and c0;
-  - transfer: the HF-to-compiled trajectory residual (Phase 3), given in net points (`--transfer-sigma`);
+  - transfer: the HF-to-compiled trajectory residual, given in net points (`--transfer-sigma`);
   - host: `--host-rel` times the host-term difference between c and c0, over T(c0).
 """
 

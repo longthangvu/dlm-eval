@@ -1,0 +1,614 @@
+{
+  "host": "ws",
+  "model": "sdar",
+  "artifact": "artifacts/sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_tw_cap8k",
+  "mem_budget_gib": {
+    "value": 22.0,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 432.0,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": "29dd8bfc4c6b",
+  "peaks": {
+    "bw_GBps": {
+      "value": 411.0,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 123.9,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 4,
+      "ms": {
+        "value": {
+          "256": 9.9591,
+          "512": 10.0167,
+          "1024": 10.1584,
+          "2048": 10.4781,
+          "3072": 10.7912
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0683,
+          "512": 0.0028,
+          "1024": 0.0012,
+          "2048": 0.0062,
+          "3072": 0.0012
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 10.3573,
+          "512": 10.4211,
+          "1024": 10.5496,
+          "2048": 10.8734,
+          "3072": 11.1934
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0613,
+          "512": 0.0016,
+          "1024": 0.008,
+          "2048": 0.0008,
+          "3072": 0.0105
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 8.4725,
+          "512": 8.5439,
+          "1024": 8.6868,
+          "2048": 8.9725,
+          "3072": 9.2583
+        },
+        "tier": "floor"
+      }
+    },
+    "fold": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 10.088,
+          "512": 10.1743,
+          "1024": 10.2836,
+          "2048": 10.6153,
+          "3072": 10.95
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0039,
+          "512": 0.0012,
+          "1024": 0.0024,
+          "2048": 0.0016,
+          "3072": 0.0017
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 10.4708,
+          "512": 10.5431,
+          "1024": 10.6541,
+          "2048": 10.9883,
+          "3072": 11.3294
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0079,
+          "512": 0.007,
+          "1024": 0.0036,
+          "2048": 0.0012,
+          "3072": 0.0032
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 8.5011,
+          "512": 8.5726,
+          "1024": 8.7155,
+          "2048": 9.0012,
+          "3072": 9.287
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 10.0886,
+          "512": 10.1751,
+          "1024": 10.2829,
+          "2048": 10.6148,
+          "3072": 10.9493
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0087,
+          "512": 0.0015,
+          "1024": 0.0014,
+          "2048": 0.0017,
+          "3072": 0.0026
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 10.4669,
+          "512": 10.5438,
+          "1024": 10.6582,
+          "2048": 10.9917,
+          "3072": 11.3338
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0013,
+          "512": 0.002,
+          "1024": 0.0101,
+          "2048": 0.0024,
+          "3072": 0.0017
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 8.5011,
+          "512": 8.5726,
+          "1024": 8.7155,
+          "2048": 9.0012,
+          "3072": 9.287
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 12,
+      "ms": {
+        "value": {
+          "256": 10.0483,
+          "512": 10.1401,
+          "1024": 10.2591,
+          "2048": 10.5927,
+          "3072": 10.9373
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0011,
+          "512": 0.0092,
+          "1024": 0.0016,
+          "2048": 0.0022,
+          "3072": 0.0009
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 10.4275,
+          "512": 10.5145,
+          "1024": 10.6351,
+          "2048": 10.9706,
+          "3072": 11.3174
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0023,
+          "512": 0.0036,
+          "1024": 0.0025,
+          "2048": 0.0094,
+          "3072": 0.0038
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 8.5298,
+          "512": 8.6013,
+          "1024": 8.7441,
+          "2048": 9.0299,
+          "3072": 9.3156
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 16,
+      "ms": {
+        "value": {
+          "256": 10.1207,
+          "512": 10.2134,
+          "1024": 10.3427,
+          "2048": 10.6941,
+          "3072": 11.0489
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0083,
+          "512": 0.0023,
+          "1024": 0.0014,
+          "2048": 0.009,
+          "3072": 0.0019
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 10.4882,
+          "512": 10.5729,
+          "1024": 10.7051,
+          "2048": 11.0533,
+          "3072": 11.4206
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0024,
+          "512": 0.0026,
+          "1024": 0.0013,
+          "2048": 0.0026,
+          "3072": 0.0093
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 8.5585,
+          "512": 8.6299,
+          "1024": 8.7728,
+          "2048": 9.0586,
+          "3072": 9.3443
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 10.9716,
+          "128": 12.0352,
+          "256": 15.0449,
+          "512": 23.9448,
+          "1024": 45.452
+        },
+        "tier": "measured"
+      },
+      "ms_nograph": {
+        "value": {
+          "64": 10.9618,
+          "128": 12.0461,
+          "256": 15.1861,
+          "512": 24.6939,
+          "1024": 46.787
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "graph": {
+    "block": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.5051,
+      "replay_saving_ms": 0.0952,
+      "static_bytes": -762600,
+      "per_key_bytes": 6489438,
+      "keys": 12
+    },
+    "block_m1": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.494,
+      "replay_saving_ms": 0.0986,
+      "static_bytes": -762600,
+      "per_key_bytes": 6489438,
+      "keys": 12
+    },
+    "block_m2": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.4754,
+      "replay_saving_ms": 0.1036,
+      "static_bytes": -762600,
+      "per_key_bytes": 6489438,
+      "keys": 12
+    },
+    "block_m3": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.4634,
+      "replay_saving_ms": 0.1079,
+      "static_bytes": -762600,
+      "per_key_bytes": 6489438,
+      "keys": 12
+    },
+    "fold": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.5127,
+      "replay_saving_ms": 0.0919,
+      "static_bytes": -762600,
+      "per_key_bytes": 6489438,
+      "keys": 12
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "model": "sdar",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+fold+guesses3+cuda_graph+gqa_stack",
+        "adaptations": [
+          "fold",
+          "guesses:3"
+        ],
+        "graph": "marked",
+        "graph_kinds": [
+          "block"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 28.2,
+        "lift_params_s": 17.4,
+        "tasks_static": 32,
+        "tasks_dynamic": 42,
+        "new_tasks": 76,
+        "reused_row_selection": false,
+        "applied_db": "results/tune/ws/sdar_bf16/selected_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "db_tune_s": 827.2,
+        "so_bytes": 8445240,
+        "params_bytes": 4063536152,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "294de6e056f4 (dirty)"
+      },
+      {
+        "artifact": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_tw_cap8k",
+        "model": "sdar",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+fold+guesses3+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "fold",
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "block_m1",
+          "block_m2",
+          "block_m3",
+          "fold"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 42.7,
+        "lift_params_s": 17.2,
+        "tasks_static": 32,
+        "tasks_dynamic": 42,
+        "new_tasks": 76,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/sdar_bf16/selected_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "db_tune_s": 827.2,
+        "so_bytes": 11475688,
+        "params_bytes": 4063536152,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 134.6,
+        "peak_rss_gib": 10.35,
+        "exit": 0,
+        "variant_of": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "so_ratio": 1.359,
+        "compile_ratio": 1.514
+      },
+      {
+        "artifact": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_g3_tw_cap8k",
+        "model": "sdar",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "block_m1",
+          "block_m2",
+          "block_m3"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 37.5,
+        "lift_params_s": 17.3,
+        "tasks_static": 32,
+        "tasks_dynamic": 42,
+        "new_tasks": 76,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/sdar_bf16/selected_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "db_tune_s": 827.2,
+        "so_bytes": 11336192,
+        "params_bytes": 4063536152,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 116.8,
+        "peak_rss_gib": 10.35,
+        "exit": 0
+      },
+      {
+        "artifact": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_ng",
+        "model": "sdar",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+fold+guesses3+gqa_stack",
+        "adaptations": [
+          "fold",
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 27.1,
+        "lift_params_s": 18.4,
+        "tasks_static": 32,
+        "tasks_dynamic": 42,
+        "new_tasks": 76,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/sdar_bf16/selected_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "db_tune_s": 827.2,
+        "so_bytes": 2993464,
+        "params_bytes": 4063536152,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 101.3,
+        "peak_rss_gib": 10.35,
+        "exit": 0,
+        "variant_of": "sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_cap8k",
+        "so_ratio": 0.354,
+        "compile_ratio": 0.961
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 114688,
+    "kv_cap": 8192,
+    "kv_fixed_bytes": 939524096,
+    "params_bytes": 4063536152,
+    "rest_bytes": 209256725,
+    "rest_source": "results/costmodel/ws/policy/sdar_d3/untraced/profile_summary.json device_used_delta_peak_gib - params - KV(8192) - graphs (calibration run)",
+    "rest_tier": "measured"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 1.331,
+    "t_launch_us": 1.059,
+    "t_dev_op_us": 2.39,
+    "t_sync_us": 1.685,
+    "t_d2h_us": 3.878,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_tw_cap8k",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 274.832
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "sdar",
+    "steps_csv": "results/costmodel/ws/policy/summary/steps.csv",
+    "steps": 964,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "merged|8": {
+          "median": 0.1389,
+          "n": 479
+        },
+        "step|4": {
+          "median": 0.0832,
+          "n": 178
+        },
+        "step|8": {
+          "median": 0.1017,
+          "n": 131
+        },
+        "step|12": {
+          "median": 0.1153,
+          "n": 176
+        }
+      },
+      "fit_rows": {
+        "a": 0.0869,
+        "b": 0.0041
+      },
+      "median": 0.1095
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "merged|8": {
+          "median": 1.0611,
+          "n": 479
+        },
+        "step|4": {
+          "median": 0.8449,
+          "n": 178
+        },
+        "step|8": {
+          "median": 0.9271,
+          "n": 131
+        },
+        "step|12": {
+          "median": 0.9412,
+          "n": 176
+        }
+      },
+      "fit_rows": {
+        "a": 0.8839,
+        "b": 0.0122
+      },
+      "median": 0.9396
+    },
+    "exposed_host_other_ms": {
+      "prefill": {
+        "ms": 0.9783,
+        "n": 10
+      }
+    },
+    "host_check": {
+      "hostcount_sdar_d0": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=0",
+          "merge_commit=True"
+        ],
+        "parts_ms": {
+          "ops": 0.0789,
+          "launches": 0.0321,
+          "syncs": 0.0097,
+          "d2h": 0.0205
+        },
+        "e_host_ms": 0.1412,
+        "cpu_ms_profiled": 9.641
+      },
+      "hostcount_sdar_d1": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=1",
+          "merge_commit=True"
+        ],
+        "parts_ms": {
+          "ops": 0.1153,
+          "launches": 0.0364,
+          "syncs": 0.0054,
+          "d2h": 0.0115
+        },
+        "e_host_ms": 0.1686,
+        "cpu_ms_profiled": 9.384
+      },
+      "hostcount_sdar_d2": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=2",
+          "merge_commit=True"
+        ],
+        "parts_ms": {
+          "ops": 0.133,
+          "launches": 0.0441,
+          "syncs": 0.0056,
+          "d2h": 0.0116
+        },
+        "e_host_ms": 0.1943,
+        "cpu_ms_profiled": 9.071
+      },
+      "hostcount_sdar_d3": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=3",
+          "merge_commit=True"
+        ],
+        "parts_ms": {
+          "ops": 0.1409,
+          "launches": 0.0497,
+          "syncs": 0.0056,
+          "d2h": 0.0116
+        },
+        "e_host_ms": 0.2078,
+        "cpu_ms_profiled": 9.1
+      }
+    },
+    "host_check_measured_exposed_ms": 0.9396
+  }
+}

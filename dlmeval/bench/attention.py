@@ -33,7 +33,7 @@ Cases per model (the masks its stack kinds use):
 Timing: TVM `time_evaluator` and torch device events (MPS: synchronize), median over `--repeat`
 runs of `--number` calls after warm-up. A TVM case whose single probe call takes longer than
 `--budget-ms` (default 50 ms; 0 = no budget) is not timed further: it is recorded as
-`<impl>_skipped` with the probe time (`<impl>_probe_us`). SDPA is always timed. Writes results/bench/attn_<host>.json and .md (µs per call,
+`<impl>_skipped` with the probe time (`<impl>_probe_us`). SDPA is always timed. Writes <DLMEVAL_OUT>/bench/attn_<host>.json and .md (µs per call,
 <impl> ÷ sdpa).
 """
 
@@ -47,6 +47,7 @@ import types
 from pathlib import Path
 
 from dlmeval import artifact
+from dlmeval import paths
 from dlmeval import presets
 
 ROWS = (1, 4, 8, 16, 32, 64)
@@ -360,7 +361,7 @@ def main(argv=None):
     p.add_argument("--repeat", type=int, default=7)
     p.add_argument("--budget-ms", type=float, default=50.0,
                    help="skip timing a TVM case whose probe call exceeds this (0: time everything)")
-    p.add_argument("--out", default=None, help="default results/bench/attn_<host>[_quick]")
+    p.add_argument("--out", default=None, help="default <DLMEVAL_OUT>/bench/attn_<host>[_quick]")
     a = p.parse_args(argv)
 
     import numpy as np  # noqa: PLC0415
@@ -373,13 +374,9 @@ def main(argv=None):
     if a.quick:
         kvs, seqs, rows = [1024, 4096], [1024], (4, 32)
     impls = a.impls.split(",")
-    out = artifact.resolve(a.out or f"results/bench/attn_{a.host}{'_quick' if a.quick else ''}")
+    out = Path(a.out) if a.out else paths.out() / "bench" / f"attn_{a.host}{'_quick' if a.quick else ''}"
     out.parent.mkdir(parents=True, exist_ok=True)
-    import subprocess  # noqa: PLC0415
-
-    commit = subprocess.run(["git", "-C", str(hosts.ROOT / "tvm"), "rev-parse", "--short=12", "HEAD"],
-                            capture_output=True, text=True).stdout.strip()
-    meta = {"host": a.host, "dtype": dtype, "tvm_commit": commit, "kv": kvs, "seq": seqs, "rows": list(rows),
+    meta = {"host": a.host, "dtype": dtype, **presets.provenance(), "kv": kvs, "seq": seqs, "rows": list(rows),
             "budget_ms": a.budget_ms, "attn_min_ctas": presets.attention_min_ctas(presets.make_target(a.host))}
     results = []
     rng = np.random.default_rng(0)

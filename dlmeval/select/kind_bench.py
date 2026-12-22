@@ -1,7 +1,7 @@
 """ms per forward of each compiled call kind of a bare artifact: the measured cost of rows that `dlmeval.run.width` turns into the width per host.
 
     python -m dlmeval.select.kind_bench <model> <artifact> --past 256,1024,2048,4096 \
-        --out results/bench/kinds_ws_<model>.json
+        --out <C>/kinds_<model>.json      # <C>: the host's calibration directory
 
 Every in-place kind with a past and a static row count (the denoising kinds and their `_m{d}`
 variants; not the prefill) runs through the runner's in-place path: the persistent ids / positions
@@ -33,16 +33,10 @@ import argparse
 import json
 import pathlib
 import statistics
-import subprocess
 import time
 
+from dlmeval import presets
 
-def _git(*a) -> str | None:
-    try:
-        root = pathlib.Path(__file__).resolve().parents[2]
-        return subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
 
 
 def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0", warmup: int = 5,
@@ -108,8 +102,7 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
            "warmup": warmup, "iters": iters, "repeats": repeats, "adaptations": list(adaptations),
            "kinds": out, "twins": twins, "kv_cap": fwd.kv.fixed or None,
            "kv_bytes_per_row": _kv_bytes_per_row(fwd),
-           "workspace_commit": _git("rev-parse", "--short=12", "HEAD"),
-           "tvm_commit": _git("-C", "tvm", "rev-parse", "--short=12", "HEAD")}
+           **presets.provenance()}
     if prefill:
         res["prefill"] = _prefill(fwd, spec, prefill, device, warmup, iters, repeats, sync, gen, vocab)
     if graph_keys:

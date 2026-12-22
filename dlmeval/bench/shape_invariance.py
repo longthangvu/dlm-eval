@@ -30,7 +30,7 @@ Attention: the stack's `tir` attention (DispatchAttention) via dlmeval.bench.att
   - the fold: `fold_r<2B>` (the first B rows see past + B keys, B more keys masked by a bias)
     against `step_r<B>` (no mask, past + B keys): mathematically equal rows.
 
-Writes results/bench/shapeinv_<host>.json and .md.
+Writes <DLMEVAL_OUT>/bench/shapeinv_<host>.json and .md.
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ from pathlib import Path
 
 import numpy as np
 
+from dlmeval import paths
 from dlmeval import presets
 
 # (N, K) after K2 (q|k|v and gate|up combined), from the ports' HF configs:
@@ -418,7 +419,7 @@ def main(argv=None):
     p.add_argument("--repeat", type=int, default=7)
     p.add_argument("--no-attn", action="store_true")
     p.add_argument("--dtype", default=None, help="bfloat16 | float16 (default: float16 on Metal, as the m4 stack)")
-    p.add_argument("--out", default="results/bench")
+    p.add_argument("--out", default=None, help="output directory (default <DLMEVAL_OUT>/bench)")
     a = p.parse_args(argv)
 
     import subprocess  # noqa: PLC0415
@@ -459,7 +460,7 @@ def main(argv=None):
             print(f"[{model}] attention", flush=True)
             attn += attention(model, dev, target, np.random.default_rng(1), a.number, a.repeat,
                               [int(x) for x in a.pasts.split(",")])
-    out = Path(a.out)
+    out = Path(a.out) if a.out else paths.out() / "bench"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"shapeinv_{host}.json").write_text(json.dumps({"meta": meta, "gemm": gemm, "attn": attn}, indent=1))
     (out / f"shapeinv_{host}.md").write_text(markdown(gemm, attn, meta))

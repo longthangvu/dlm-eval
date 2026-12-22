@@ -43,14 +43,14 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/models/fast_dllm_v2/config.py` | `dlm/models/fast_dllm_v2/config.py` | pruned |
 | `dlmeval/models/fast_dllm_v2/multistep.py` | `dlm/models/fast_dllm_v2/multistep.py` | copied |
 | `dlmeval/models/fast_dllm_v2/profile.py` | `dlm/models/fast_dllm_v2/profile.py` | copied |
-| `dlmeval/models/fast_dllm_v2/replay.py` | `dlm/models/fast_dllm_v2/replay.py` | copied |
+| `dlmeval/models/fast_dllm_v2/replay.py` | `dlm/models/fast_dllm_v2/replay.py` | pruned: no export hooks |
 | `dlmeval/models/fast_dllm_v2/runners.py` | `dlm/models/fast_dllm_v2/runners.py` | pruned: HF runner only |
 | `dlmeval/models/nemotron_diffusion/__init__.py` | `dlm/models/nemotron_diffusion/__init__.py` | copied |
 | `dlmeval/models/nemotron_diffusion/bare.py` | `dlm/models/nemotron_diffusion/bare.py` | copied |
 | `dlmeval/models/nemotron_diffusion/config.py` | `dlm/models/nemotron_diffusion/config.py` | pruned: no GGUF |
 | `dlmeval/models/nemotron_diffusion/multistep.py` | `dlm/models/nemotron_diffusion/multistep.py` | copied |
 | `dlmeval/models/nemotron_diffusion/profile.py` | `dlm/models/nemotron_diffusion/profile.py` | copied |
-| `dlmeval/models/nemotron_diffusion/replay.py` | `dlm/models/nemotron_diffusion/replay.py` | copied |
+| `dlmeval/models/nemotron_diffusion/replay.py` | `dlm/models/nemotron_diffusion/replay.py` | pruned: no export hooks |
 | `dlmeval/models/nemotron_diffusion/runners.py` | `dlm/models/nemotron_diffusion/runners.py` | pruned: bf16 weights only |
 | `dlmeval/models/sdar/__init__.py` | `dlm/models/sdar/__init__.py` | copied |
 | `dlmeval/models/sdar/bare.py` | `dlm/models/sdar/bare.py` | copied |
@@ -58,7 +58,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/models/sdar/decode.py` | `dlm/models/sdar/decode.py` | copied |
 | `dlmeval/models/sdar/hf_compat.py` | `dlm/models/sdar/hf_compat.py` | copied |
 | `dlmeval/models/sdar/profile.py` | `dlm/models/sdar/profile.py` | copied |
-| `dlmeval/models/sdar/replay.py` | `dlm/models/sdar/replay.py` | copied |
+| `dlmeval/models/sdar/replay.py` | `dlm/models/sdar/replay.py` | pruned: no export hooks |
 | `dlmeval/models/sdar/runners.py` | `dlm/models/sdar/runners.py` | copied |
 | `dlmeval/mps.py` | `harness/mps.py` | copied |
 | `dlmeval/port.py` | `harness/port.py` | pruned: the fields the evaluation uses |
@@ -90,14 +90,14 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/run/scoring.py` | `harness/eval/scoring.py` | copied |
 | `dlmeval/run/suite.py` | `harness/eval/suite.py` | rewritten: configurations, run ids and manifests |
 | `dlmeval/select/compile_cost.py` | `harness/costmodel/compile_cost.py` | copied |
-| `dlmeval/select/configure.py` | `harness/costmodel/configure.py` | copied |
+| `dlmeval/select/configure.py` | `harness/costmodel/configure.py` | pruned: modes cost, argmax_g, gpu_only, host_width, fixed:tir (no rule10, default_graphs, fixed:sys); inputs from data/selector; no export or gate step (configs/<model>.toml holds the builds); output names the matching configuration |
 | `dlmeval/select/estimate.py` | `harness/costmodel/estimate.py` | copied |
-| `dlmeval/select/evaluate.py` | `harness/costmodel/evaluate.py` | copied |
+| `dlmeval/select/evaluate.py` | `harness/costmodel/evaluate.py` | the shipped modes; freeze from data/selector/freeze.json; grids from DLMEVAL_HISTORY; the cost section only with --logs |
 | `dlmeval/select/kind_bench.py` | `harness/bare/kind_bench.py` | copied |
 | `dlmeval/select/log.py` | `harness/loopstudy/log.py` | copied |
 | `dlmeval/select/policy.py` | `harness/costmodel/policy.py` | copied |
-| `dlmeval/select/profile.py` | `harness/costmodel/profile.py` | copied |
-| `dlmeval/select/replay.py` | `harness/loopstudy/replay.py` | copied |
+| `dlmeval/select/profile.py` | `harness/costmodel/profile.py` | host values from configs/presets.toml |
+| `dlmeval/select/replay.py` | `harness/loopstudy/replay.py` | added: per-forward accepted guesses, acceptance by position, --max-useful; never overwrites |
 | `dlmeval/select/workload.py` | `harness/costmodel/workload.py` | copied |
 | `tests/models/test_fast_dllm_v2_bare.py` | `dlm/models/fast_dllm_v2/tests/test_bare.py` | copied |
 | `tests/models/test_fast_dllm_v2_multistep.py` | `dlm/models/fast_dllm_v2/tests/test_multistep.py` | copied |
@@ -111,16 +111,19 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `tests/test_hf_baselines.py` | `harness/tests/test_hf_baselines.py` | pruned: the three ports; no budget, GGUF or log-likelihood checks |
 | `tests/test_profile.py` | `harness/tests/test_profile.py` | pruned: the three ports; no `host_split` |
 | `tests/test_report_accuracy.py` | `harness/tests/test_paper_accuracy.py` | pruned: no old suite CLI |
-| `tests/test_select_configure.py` | `harness/tests/test_costmodel_configure.py` | copied |
+| `tests/test_select_configure.py` | `harness/tests/test_costmodel_configure.py` | pruned to the shipped modes; added the freeze and configuration-mapping checks |
 | `tests/test_select_estimate.py` | `harness/tests/test_costmodel_estimate.py` | copied |
-| `tests/test_select_evaluate.py` | `harness/tests/test_costmodel_evaluate.py` | copied |
-| `tests/test_select_replay.py` | `harness/tests/test_loopstudy.py` | pruned: no `multistep.width` |
+| `tests/test_select_evaluate.py` | `harness/tests/test_costmodel_evaluate.py` | the shipped modes; freeze.json |
+| `tests/test_select_replay.py` | `harness/tests/test_loopstudy.py` | pruned: no `multistep.width`; added --max-useful and the calibration-workload replay |
 | `tests/test_select_workload.py` | `harness/tests/test_costmodel_workload.py` | copied |
 | `dlmeval/run/eval.sh` | `harness/eval/eval.sh` | pruned to the 7 tasks and the hf / bare backends |
 | `dlmeval/run/tasks/**` | `harness/eval/tasks/** (the 7 tasks)` | copied |
 | `dlmeval/presets.py, configs/presets.toml` | `harness/hosts.py, hosts.toml` | rewritten: machine presets |
 | `configs/<model>.toml` | `scripts/paper_suite.sh, scripts/costmodel_p{2,7}.sh, results/costmodel/*/deploy_*.json` | generated once; see docs/04_configuration.md |
 | `tests/test_configs.py` | new | |
+| `dlmeval/select/freeze.py` | new | the freeze check |
+| `data/selector/<host>/*.json, data/selector/workload/*_calib*.json, data/selector/ws/transfer.json` | `results/costmodel/...` | byte-identical (sha256 in freeze.json) |
+| `data/selector/freeze.json` | the calibration-freeze decision of 2026-12-19 | its tables as JSON: inputs, code hashes, choices |
 | `dlmeval/paths.py` | new | |
 | `dlmeval/manifest.py` | new | |
 | `dlmeval/envrecord.py` | new | |

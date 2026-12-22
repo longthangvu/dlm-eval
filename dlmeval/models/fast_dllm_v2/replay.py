@@ -97,9 +97,8 @@ CONFIG_SPACE = {"fold": (False,), "d": (0, 1, 2, 3),
                 "graph_candidates": ("block", "block_m1", "block_m2", "block_m3"),
                 "graph_default": ("block",),  # the export default (`--cuda-graph`) (c0)
                 "key_period": 32,  # tokens per graph key of a candidate kind (one past per block): K_max = ceil(budget / key_period) + 1
-                # dlmeval.select.configure: export flags / artifact tags / runner args a configuration adds
-                # (the in-place window is fixed on)
-                "deploy": {"export": ["--kv-replace", "inplace"], "tag": "_rep", "row_tag": "_rep"}}
+                # dlmeval.select.configure: runner args a configuration adds (none: the in-place window is fixed on)
+                "deploy": {}}
 
 
 def compiled(hf_kind: str, c: int, *, j: int, past: int, key=None, first_unit: bool, fold: bool, meta: dict,

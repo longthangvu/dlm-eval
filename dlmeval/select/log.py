@@ -1,12 +1,12 @@
 """Log every forward of a port's HF decoding loop with the step's top-1 predictions.
 
     python -m dlmeval.select.log sdar --task gsm8k --n 50 --max-new-tokens 256 \
-        --out results/loop/sdar/gsm8k_256
+        --out <loops>/sdar/gsm8k_256
     python -m dlmeval.select.log sdar --task gsm8k --n 10 --max-new-tokens 128 --context-tokens 1024 \
-        --out results/loop/sdar/gsm8k_ctx1024
+        --out <loops>/sdar/gsm8k_ctx1024
     python -m dlmeval.select.log sdar ... --artifact <dir>   # the same loop on a bare-TVM artifact
     python -m dlmeval.select.log sdar --lm-eval-task mbpp_local --n 50 --max-new-tokens 256 \
-        --out results/loop/sdar/mbpp_256                         # any lm-eval task, prompts as eval.sh builds them
+        --out <loops>/sdar/mbpp_256                         # any lm-eval task, prompts as eval.sh builds them
 
 The model's instance `forward` is wrapped, as dlmeval.profile.hooks does, so the loop is the port's
 unchanged HF code. Each top-level forward writes one record to `forwards.jsonl`:
@@ -31,10 +31,10 @@ import functools
 import importlib
 import json
 import pathlib
-import subprocess
 import time
 
 from dlmeval import paths
+from dlmeval import presets
 from dlmeval.profile import hooks
 from dlmeval.profile import run as prun
 
@@ -115,12 +115,6 @@ def lm_eval_prompts(runner, task_name: str, n: int, num_fewshot: int | None = No
     return out[:n]
 
 
-def _git(*a) -> str | None:
-    try:
-        return subprocess.run(["git", *a], cwd=prun.ROOT, capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -188,8 +182,7 @@ def main(argv=None) -> None:
             "context_tokens": args.context_tokens, "args": args.arg, "device": args.device,
             "backend": args.backend, "artifact": args.artifact,
             "mask_id": spec.mask_id, "prob_dtype": state.get("prob_dtype"), "loop": rep.loop_params(runner),
-            "wall_s": round(time.perf_counter() - t0, 1), "workspace_commit": _git("rev-parse", "--short=12", "HEAD"),
-            "tvm_commit": _git("-C", "tvm", "rev-parse", "--short=12", "HEAD")}
+            "wall_s": round(time.perf_counter() - t0, 1), **presets.provenance()}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps({"out": str(out), "requests": len(requests), "forwards": len(records), "wall_s": meta["wall_s"]}))
 

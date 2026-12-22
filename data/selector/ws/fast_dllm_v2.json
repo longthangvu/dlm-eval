@@ -1,0 +1,761 @@
+{
+  "host": "ws",
+  "model": "fast_dllm_v2",
+  "artifact": "artifacts/fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_tw_cap8k",
+  "mem_budget_gib": {
+    "value": 22.0,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 432.0,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": "29dd8bfc4c6b",
+  "peaks": {
+    "bw_GBps": {
+      "value": 411.0,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 123.9,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 9.1954,
+          "512": 9.2352,
+          "1024": 9.2915,
+          "2048": 9.3793,
+          "3072": 9.5421
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0194,
+          "512": 0.0024,
+          "1024": 0.002,
+          "2048": 0.001,
+          "3072": 0.0018
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.4723,
+          "512": 9.5132,
+          "1024": 9.5677,
+          "2048": 9.6571,
+          "3072": 9.821
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0384,
+          "512": 0.0021,
+          "1024": 0.0033,
+          "2048": 0.0088,
+          "3072": 0.0057
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.7509,
+          "512": 7.7688,
+          "1024": 7.8045,
+          "2048": 7.8759,
+          "3072": 7.9474
+        },
+        "tier": "floor"
+      }
+    },
+    "partial": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 8.8643,
+          "512": 8.8952,
+          "1024": 8.9218,
+          "2048": 8.9724,
+          "3072": 9.0603
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0013,
+          "512": 0.001,
+          "1024": 0.0026,
+          "2048": 0.0015,
+          "3072": 0.0086
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.1339,
+          "512": 9.1639,
+          "1024": 9.1926,
+          "2048": 9.2429,
+          "3072": 9.331
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0051,
+          "512": 0.0025,
+          "1024": 0.0023,
+          "2048": 0.0025,
+          "3072": 0.0035
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.5848,
+          "512": 7.6027,
+          "1024": 7.6384,
+          "2048": 7.7098,
+          "3072": 7.7813
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m1": {
+      "rows": 16,
+      "ms": {
+        "value": {
+          "256": 9.0098,
+          "512": 9.0507,
+          "1024": 9.0853,
+          "2048": 9.1557,
+          "3072": 9.2653
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0016,
+          "512": 0.0018,
+          "1024": 0.0022,
+          "2048": 0.0006,
+          "3072": 0.0019
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.2712,
+          "512": 9.3076,
+          "1024": 9.3469,
+          "2048": 9.406,
+          "3072": 9.5175
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0088,
+          "512": 0.0018,
+          "1024": 0.0022,
+          "2048": 0.0042,
+          "3072": 0.0026
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.6402,
+          "512": 7.658,
+          "1024": 7.6938,
+          "2048": 7.7652,
+          "3072": 7.8366
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m2": {
+      "rows": 24,
+      "ms": {
+        "value": {
+          "256": 9.1002,
+          "512": 9.1475,
+          "1024": 9.1971,
+          "2048": 9.2748,
+          "3072": 9.4402
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0027,
+          "512": 0.0097,
+          "1024": 0.002,
+          "2048": 0.0024,
+          "3072": 0.0018
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.3854,
+          "512": 9.4262,
+          "1024": 9.4722,
+          "2048": 9.5447,
+          "3072": 9.7118
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0028,
+          "512": 0.004,
+          "1024": 0.0077,
+          "2048": 0.0046,
+          "3072": 0.0023
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.6956,
+          "512": 7.7134,
+          "1024": 7.7491,
+          "2048": 7.8206,
+          "3072": 7.892
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m3": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 9.2202,
+          "512": 9.2659,
+          "1024": 9.3282,
+          "2048": 9.4251,
+          "3072": 9.6045
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.003,
+          "512": 0.0005,
+          "1024": 0.0029,
+          "2048": 0.0016,
+          "3072": 0.0104
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.4925,
+          "512": 9.5343,
+          "1024": 9.5921,
+          "2048": 9.6862,
+          "3072": 9.8658
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0029,
+          "512": 0.0022,
+          "1024": 0.0005,
+          "2048": 0.0036,
+          "3072": 0.0131
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.7509,
+          "512": 7.7688,
+          "1024": 7.8045,
+          "2048": 7.8759,
+          "3072": 7.9474
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 40,
+      "ms": {
+        "value": {
+          "256": 9.2448,
+          "512": 9.2854,
+          "1024": 9.3536,
+          "2048": 9.5417,
+          "3072": 9.6845
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0024,
+          "512": 0.002,
+          "1024": 0.0027,
+          "2048": 0.0015,
+          "3072": 0.0018
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.5068,
+          "512": 9.5452,
+          "1024": 9.6122,
+          "2048": 9.7991,
+          "3072": 9.9326
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0018,
+          "512": 0.0013,
+          "1024": 0.0013,
+          "2048": 0.0016,
+          "3072": 0.0032
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.8063,
+          "512": 7.8241,
+          "1024": 7.8599,
+          "2048": 7.9313,
+          "3072": 8.0027
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 48,
+      "ms": {
+        "value": {
+          "256": 9.3223,
+          "512": 9.3564,
+          "1024": 9.44,
+          "2048": 9.64,
+          "3072": 9.8587
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0013,
+          "512": 0.008,
+          "1024": 0.002,
+          "2048": 0.0018,
+          "3072": 0.0027
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.5979,
+          "512": 9.6313,
+          "1024": 9.7188,
+          "2048": 9.9161,
+          "3072": 10.1388
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0028,
+          "512": 0.0027,
+          "1024": 0.0023,
+          "2048": 0.0025,
+          "3072": 0.0029
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.8617,
+          "512": 7.8795,
+          "1024": 7.9152,
+          "2048": 7.9867,
+          "3072": 8.0581
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 56,
+      "ms": {
+        "value": {
+          "256": 9.4074,
+          "512": 9.4492,
+          "1024": 9.5466,
+          "2048": 9.7917,
+          "3072": 10.1571
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0007,
+          "512": 0.0017,
+          "1024": 0.0005,
+          "2048": 0.0074,
+          "3072": 0.0049
+        }
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 9.6734,
+          "512": 9.7165,
+          "1024": 9.8082,
+          "2048": 10.0583,
+          "3072": 10.418
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.003,
+          "512": 0.0022,
+          "1024": 0.0048,
+          "2048": 0.0135,
+          "3072": 0.0139
+        }
+      },
+      "floor_ms": {
+        "value": {
+          "256": 7.917,
+          "512": 7.9349,
+          "1024": 7.9706,
+          "2048": 8.042,
+          "3072": 8.115
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 9.8657,
+          "128": 10.8972,
+          "256": 13.0217,
+          "512": 20.1499,
+          "1024": 40.6021
+        },
+        "tier": "measured"
+      },
+      "ms_nograph": {
+        "value": {
+          "64": 9.8692,
+          "128": 10.9949,
+          "256": 13.0422,
+          "512": 20.4167,
+          "1024": 40.7153
+        },
+        "tier": "measured"
+      }
+    },
+    "prefill_last": {
+      "ms": {
+        "value": {
+          "64": 9.7941,
+          "128": 10.7972,
+          "256": 12.7721,
+          "512": 19.0439,
+          "1024": 37.5047
+        },
+        "tier": "measured"
+      },
+      "ms_nograph": {
+        "value": {
+          "64": 9.7943,
+          "128": 10.8097,
+          "256": 12.7635,
+          "512": 19.0628,
+          "1024": 37.5115
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "graph": {
+    "block": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.383,
+      "replay_saving_ms": 0.0921,
+      "static_bytes": 0,
+      "per_key_bytes": 6291456,
+      "keys": 12
+    },
+    "block_m1": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3776,
+      "replay_saving_ms": 0.0965,
+      "static_bytes": -603725,
+      "per_key_bytes": 6438109,
+      "keys": 12
+    },
+    "block_m2": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3811,
+      "replay_saving_ms": 0.1015,
+      "static_bytes": -826150,
+      "per_key_bytes": 6526102,
+      "keys": 12
+    },
+    "block_m3": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3675,
+      "replay_saving_ms": 0.1016,
+      "static_bytes": -667275,
+      "per_key_bytes": 6555433,
+      "keys": 12
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+cuda_graph+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "marked",
+        "graph_kinds": [
+          "block"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 43.1,
+        "lift_params_s": 15.3,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 103,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/fast_dllm_v2_bf16/selected_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "db_tune_s": 1611.5,
+        "so_bytes": 15461480,
+        "params_bytes": 3554225444,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "294de6e056f4 (dirty)"
+      },
+      {
+        "artifact": "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_tw_cap8k",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "block_m1",
+          "block_m2",
+          "block_m3"
+        ],
+        "kv_cap": 8192,
+        "compile_s": 53.2,
+        "lift_params_s": 16.0,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 103,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/fast_dllm_v2_bf16/selected_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "db_tune_s": 1611.5,
+        "so_bytes": 16378424,
+        "params_bytes": 3554225444,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 176.6,
+        "peak_rss_gib": 8.89,
+        "exit": 0,
+        "variant_of": "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "so_ratio": 1.059,
+        "compile_ratio": 1.234
+      },
+      {
+        "artifact": "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_ng",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 40.4,
+        "lift_params_s": 15.4,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 103,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/ws/fast_dllm_v2_bf16/selected_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "db_tune_s": 1611.5,
+        "so_bytes": 3951720,
+        "params_bytes": 3554225444,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "29dd8bfc4c6b (dirty)",
+        "wall_s": 152.6,
+        "peak_rss_gib": 8.89,
+        "exit": 0,
+        "variant_of": "fast_dllm_v2_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k",
+        "so_ratio": 0.256,
+        "compile_ratio": 0.937
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 28672,
+    "kv_cap": 8192,
+    "kv_fixed_bytes": 234881024,
+    "params_bytes": 3554225444,
+    "rest_bytes": 417722252,
+    "rest_source": "results/costmodel/ws/policy/fast_dllm_v2_d3/untraced/profile_summary.json device_used_delta_peak_gib - params - KV(8192) - graphs (calibration run)",
+    "rest_tier": "measured"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 1.331,
+    "t_launch_us": 1.059,
+    "t_dev_op_us": 2.39,
+    "t_sync_us": 1.685,
+    "t_d2h_us": 3.878,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_fold_g3_tw_cap8k",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 274.832
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "fast_dllm_v2",
+    "steps_csv": "results/costmodel/ws/policy/summary/steps.csv",
+    "steps": 738,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 0.0988,
+          "n": 69
+        },
+        "full|24": {
+          "median": 0.1692,
+          "n": 59
+        },
+        "full|32": {
+          "median": 0.1563,
+          "n": 505
+        },
+        "full|40": {
+          "median": 0.1147,
+          "n": 1
+        },
+        "full|48": {
+          "median": 0.1265,
+          "n": 1
+        },
+        "full|56": {
+          "median": 0.2018,
+          "n": 9
+        },
+        "partial|8": {
+          "median": 0.0776,
+          "n": 94
+        }
+      },
+      "fit_rows": {
+        "a": 0.0596,
+        "b": 0.0031
+      },
+      "median": 0.1558
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 0.6873,
+          "n": 69
+        },
+        "full|24": {
+          "median": 0.9398,
+          "n": 59
+        },
+        "full|32": {
+          "median": 0.9183,
+          "n": 505
+        },
+        "full|40": {
+          "median": 1.1489,
+          "n": 1
+        },
+        "full|48": {
+          "median": 1.1348,
+          "n": 1
+        },
+        "full|56": {
+          "median": 1.2155,
+          "n": 9
+        },
+        "partial|8": {
+          "median": 0.5361,
+          "n": 94
+        }
+      },
+      "fit_rows": {
+        "a": 0.4506,
+        "b": 0.0149
+      },
+      "median": 0.8999
+    },
+    "exposed_host_other_ms": {
+      "commit": {
+        "ms": 0.6197,
+        "n": 70
+      },
+      "prefill": {
+        "ms": 1.1062,
+        "n": 10
+      }
+    },
+    "host_check": {
+      "hostcount_fast_dllm_v2_d0": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=0"
+        ],
+        "parts_ms": {
+          "ops": 0.0493,
+          "launches": 0.0291,
+          "syncs": 0.012,
+          "d2h": 0.0203
+        },
+        "e_host_ms": 0.1107,
+        "cpu_ms_profiled": 8.499
+      },
+      "hostcount_fast_dllm_v2_d1": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=1"
+        ],
+        "parts_ms": {
+          "ops": 0.0946,
+          "launches": 0.0416,
+          "syncs": 0.0102,
+          "d2h": 0.0172
+        },
+        "e_host_ms": 0.1636,
+        "cpu_ms_profiled": 8.904
+      },
+      "hostcount_fast_dllm_v2_d2": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=2"
+        ],
+        "parts_ms": {
+          "ops": 0.1097,
+          "launches": 0.05,
+          "syncs": 0.0113,
+          "d2h": 0.0172
+        },
+        "e_host_ms": 0.1882,
+        "cpu_ms_profiled": 8.989
+      },
+      "hostcount_fast_dllm_v2_d3": {
+        "args": [
+          "reuse_inputs=True",
+          "guesses=3"
+        ],
+        "parts_ms": {
+          "ops": 0.1236,
+          "launches": 0.0556,
+          "syncs": 0.0124,
+          "d2h": 0.0172
+        },
+        "e_host_ms": 0.2088,
+        "cpu_ms_profiled": 9.055
+      }
+    },
+    "host_check_measured_exposed_ms": 0.8999
+  }
+}

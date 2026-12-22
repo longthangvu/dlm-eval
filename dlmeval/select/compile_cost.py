@@ -1,7 +1,7 @@
 """Compile cost of a host's artifacts.
 
     python -m dlmeval.select.compile_cost --host ws \
-        artifacts/<a>[:logs/costmodel/p2_export_<name>.time] ... --out results/costmodel/ws/compile.json
+        <artifact>[:<export wall-time file>] ... --out <C>/compile.json
 
 Per artifact, from its `artifact.json` and files: the build's compile seconds (TVM build of the tuned
 module), the tuning metadata (tasks, the new tasks of a --reuse-selected row and whether their selection
@@ -56,7 +56,7 @@ def entry(art: pathlib.Path, time_path: pathlib.Path | None = None) -> dict:
         "applied_db": tune.get("applied_db"), "db_tune_s": tune.get("tune_seconds"),
         "so_bytes": (art / "model.so").stat().st_size if (art / "model.so").exists() else None,
         "params_bytes": (art / "params.npz").stat().st_size if (art / "params.npz").exists() else None,
-        "tvm_commit": meta.get("tvm_commit"), "workspace_commit": meta.get("workspace_commit"),
+        "tvm_commit": meta.get("tvm_commit"), "code_commit": meta.get("code_commit", meta.get("workspace_commit")),
     }
     if time_path is not None:
         e.update(_time_file(time_path))

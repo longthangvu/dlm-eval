@@ -1,0 +1,672 @@
+{
+  "host": "orin",
+  "model": "fast_dllm_v2",
+  "artifact": "artifacts/fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_k7_tir_rep_g3_tw_cap4k",
+  "mem_budget_gib": {
+    "value": 13.5,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 102.4,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": null,
+  "peaks": {
+    "bw_GBps": {
+      "value": 74.4,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 7.3,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 41.6258,
+          "512": 41.9812,
+          "1024": 42.5833,
+          "2048": 43.5773,
+          "3072": 44.5439
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.01894692620190206,
+          "512": 0.01894692620190206,
+          "1024": 0.024219114362416673,
+          "2048": 0.1325,
+          "3072": 0.1325
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 42.9665,
+          "512": 43.3679,
+          "1024": 43.9553,
+          "2048": 44.8814,
+          "3072": 45.9339
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.4647,
+          "512": 0.4647,
+          "1024": 0.08353123116834653,
+          "2048": 0.10033633093003366,
+          "3072": 0.10033633093003366
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 42.8691,
+          "512": 43.0626,
+          "1024": 43.4495,
+          "2048": 44.2233,
+          "3072": 44.9971
+        },
+        "tier": "floor"
+      }
+    },
+    "partial": {
+      "rows": 8,
+      "ms": {
+        "value": {
+          "256": 37.7851,
+          "512": 37.848,
+          "1024": 37.9853,
+          "2048": 38.3898,
+          "3072": 38.7244
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.1078,
+          "512": 0.1078,
+          "1024": 0.07298685484729389,
+          "2048": 0.0195,
+          "3072": 0.0357
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 39.1205,
+          "512": 39.2322,
+          "1024": 39.3554,
+          "2048": 39.7534,
+          "3072": 40.0879
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0577,
+          "512": 0.0577,
+          "1024": 0.0422,
+          "2048": 0.07941233416793864,
+          "3072": 0.07941233416793864
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 41.9185,
+          "512": 42.0172,
+          "1024": 42.2147,
+          "2048": 42.6095,
+          "3072": 43.0043
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m1": {
+      "rows": 16,
+      "ms": {
+        "value": {
+          "256": 39.2015,
+          "512": 39.5821,
+          "1024": 39.7617,
+          "2048": 40.3702,
+          "3072": 40.9412
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.07760001948775588,
+          "512": 0.07760001948775588,
+          "1024": 0.0502,
+          "2048": 0.0605,
+          "3072": 0.0605
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 40.5101,
+          "512": 40.849,
+          "1024": 41.0132,
+          "2048": 41.628,
+          "3072": 42.2175
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0466,
+          "512": 0.0466,
+          "1024": 0.0573,
+          "2048": 0.03772909652377048,
+          "3072": 0.1017
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 42.2245,
+          "512": 42.3232,
+          "1024": 42.5207,
+          "2048": 42.9155,
+          "3072": 43.3103
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m2": {
+      "rows": 24,
+      "ms": {
+        "value": {
+          "256": 39.8553,
+          "512": 40.326,
+          "1024": 40.8974,
+          "2048": 42.1285,
+          "3072": 43.2423
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0233,
+          "512": 0.0233,
+          "1024": 0.017464123281751474,
+          "2048": 0.02257155556225586,
+          "3072": 0.029
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 41.303,
+          "512": 41.5925,
+          "1024": 42.3058,
+          "2048": 43.5645,
+          "3072": 44.9604
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.0863,
+          "512": 0.0905,
+          "1024": 0.2426,
+          "2048": 0.0833664752883246,
+          "3072": 0.4734
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 42.5305,
+          "512": 42.6708,
+          "1024": 42.961,
+          "2048": 43.5414,
+          "3072": 44.1217
+        },
+        "tier": "floor"
+      }
+    },
+    "partial_m3": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 41.7044,
+          "512": 42.2815,
+          "1024": 42.7709,
+          "2048": 43.9671,
+          "3072": 45.1191
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.0287,
+          "512": 0.0287,
+          "1024": 0.03641104948364183,
+          "2048": 0.0072,
+          "3072": 0.0252
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 43.1346,
+          "512": 43.5901,
+          "1024": 44.1768,
+          "2048": 45.3296,
+          "3072": 46.4064
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.1496,
+          "512": 0.298,
+          "1024": 0.2959,
+          "2048": 0.1075,
+          "3072": 0.1463
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 42.8691,
+          "512": 43.0626,
+          "1024": 43.4495,
+          "2048": 44.2233,
+          "3072": 44.9971
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 40,
+      "ms": {
+        "value": {
+          "256": 42.9794,
+          "512": 43.2434,
+          "1024": 43.9209,
+          "2048": 44.9346,
+          "3072": 46.0418
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.5873547122587064,
+          "512": 0.5873547122587064,
+          "1024": 0.42457590280243146,
+          "2048": 0.3239100601123656,
+          "3072": 0.3239100601123656
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 44.3077,
+          "512": 44.6097,
+          "1024": 45.2678,
+          "2048": 46.1779,
+          "3072": 47.306
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.1923,
+          "512": 0.1923,
+          "1024": 0.2207,
+          "2048": 0.1572,
+          "3072": 0.1572
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 43.2155,
+          "512": 43.4573,
+          "1024": 43.9409,
+          "2048": 44.9082,
+          "3072": 45.8754
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 48,
+      "ms": {
+        "value": {
+          "256": 45.1915,
+          "512": 45.5506,
+          "1024": 46.5986,
+          "2048": 48.0466,
+          "3072": 49.4287
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.6015237179401245,
+          "512": 0.6015237179401245,
+          "1024": 0.20940472350093722,
+          "2048": 0.28420389302840215,
+          "3072": 0.28420389302840215
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 46.0108,
+          "512": 46.4324,
+          "1024": 47.7026,
+          "2048": 48.9921,
+          "3072": 49.3656
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.3821,
+          "512": 0.3821,
+          "1024": 0.1923,
+          "2048": 0.031303617203125744,
+          "3072": 0.2462
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 43.5649,
+          "512": 43.855,
+          "1024": 44.4354,
+          "2048": 45.5961,
+          "3072": 46.7568
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 56,
+      "ms": {
+        "value": {
+          "256": 47.5945,
+          "512": 48.2822,
+          "1024": 49.2766,
+          "2048": 50.7799,
+          "3072": 51.5461
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 0.5891670269388891,
+          "512": 0.5891670269388891,
+          "1024": 0.3502710009149972,
+          "2048": 0.2052,
+          "3072": 0.2052
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 47.5339,
+          "512": 47.6227,
+          "1024": 49.2204,
+          "2048": 50.443,
+          "3072": 52.4762
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.3125,
+          "512": 0.3125,
+          "1024": 0.293,
+          "2048": 0.1672,
+          "3072": 0.2058
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s1.json, results/orin/costmodel/orin/kinds_fast_dllm_v2_ng_s2.json, results/orin/kinds_orin_fast_dllm_v2.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 43.9173,
+          "512": 44.2558,
+          "1024": 44.9329,
+          "2048": 46.2871,
+          "3072": 47.6412
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 50.5443,
+          "128": 93.6366,
+          "256": 163.8714,
+          "512": 326.367,
+          "1024": 672.9162
+        },
+        "tier": "measured"
+      }
+    },
+    "prefill_last": {
+      "ms": {
+        "value": {
+          "64": 50.2954,
+          "128": 90.6911,
+          "256": 149.9434,
+          "512": 296.4201,
+          "1024": 592.9558
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "graph": {
+    "block": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.3851,
+      "replay_saving_ms": 0.8799,
+      "static_bytes": 662621,
+      "per_key_bytes": 8400093,
+      "keys": 12
+    },
+    "block_m1": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.5428,
+      "replay_saving_ms": 0.8428,
+      "static_bytes": -2196324,
+      "per_key_bytes": 9060538,
+      "keys": 12
+    },
+    "block_m2": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.5883,
+      "replay_saving_ms": 1.3246,
+      "static_bytes": -854760,
+      "per_key_bytes": 8730265,
+      "keys": 12
+    },
+    "block_m3": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.0,
+      "replay_saving_ms": 1.6266,
+      "static_bytes": -1074889,
+      "per_key_bytes": 9163754,
+      "keys": 12,
+      "capture_overhead_measured_ms": -0.3346
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_k7_tir_rep_g3_tw_cap4k",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits_r2+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "block_m1",
+          "block_m2",
+          "block_m3"
+        ],
+        "kv_cap": 4096,
+        "compile_s": 307.6,
+        "lift_params_s": 38.7,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 105,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/orin/fast_dllm_v2_bf16/selected_k0_k1_k2_c1_k7_tir_rep_g3",
+        "db_tune_s": 3300.5,
+        "so_bytes": 16939784,
+        "params_bytes": 3554225444,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "b6861a9d9341 (dirty) (from SYNC_STAMP)",
+        "wall_s": 786.3,
+        "peak_rss_gib": 8.27,
+        "exit": 0
+      },
+      {
+        "artifact": "fast_dllm_v2_bare_bf16_orin_k0_k1_k2_c1_k7_tir_rep_g3_ng",
+        "model": "fast_dllm_v2",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits_r2+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 254.4,
+        "lift_params_s": 37.7,
+        "tasks_static": 47,
+        "tasks_dynamic": 42,
+        "new_tasks": 105,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/orin/fast_dllm_v2_bf16/selected_k0_k1_k2_c1_k7_tir_rep_g3",
+        "db_tune_s": 3300.5,
+        "so_bytes": 4506144,
+        "params_bytes": 3554225444,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "b6861a9d9341 (dirty) (from SYNC_STAMP)",
+        "wall_s": 679.2,
+        "peak_rss_gib": 8.69,
+        "exit": 0
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 28672,
+    "kv_cap": 4096,
+    "kv_fixed_bytes": 117440512,
+    "params_bytes": 3554225444,
+    "rest_bytes": 3606298088,
+    "rest_tier": "measured",
+    "rest_source": "results/orin/costmodel/orin/policy/fast_dllm_v2_d3/untraced/profile_summary.json device_used_peak_gib - params - KV(4096) - graphs (calibration run)"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 6.329,
+    "t_launch_us": 23.093,
+    "t_dev_op_us": 29.422,
+    "t_sync_us": 7.658,
+    "t_d2h_us": 24.612,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_bf16_orin_k0_k1_k2_c1_k7_tir_fold_g3_tw_cap4k",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 1450.125
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "fast_dllm_v2",
+    "steps_csv": "results/orin/costmodel/orin/policy/summary/steps.csv",
+    "steps": 730,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 0.7049,
+          "n": 67
+        },
+        "full|24": {
+          "median": 0.9764,
+          "n": 53
+        },
+        "full|32": {
+          "median": 0.6659,
+          "n": 514
+        },
+        "full|40": {
+          "median": 0.8507,
+          "n": 2
+        },
+        "full|48": {
+          "median": 1.1981,
+          "n": 2
+        },
+        "full|56": {
+          "median": 1.5584,
+          "n": 6
+        },
+        "partial|8": {
+          "median": 0.3387,
+          "n": 86
+        }
+      },
+      "fit_rows": {
+        "a": 0.3639,
+        "b": 0.0109
+      },
+      "median": 0.6667
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "full|16": {
+          "median": 4.4129,
+          "n": 67
+        },
+        "full|24": {
+          "median": 6.4777,
+          "n": 53
+        },
+        "full|32": {
+          "median": 7.1044,
+          "n": 514
+        },
+        "full|40": {
+          "median": 6.1648,
+          "n": 2
+        },
+        "full|48": {
+          "median": 7.3653,
+          "n": 2
+        },
+        "full|56": {
+          "median": 8.7144,
+          "n": 6
+        },
+        "partial|8": {
+          "median": 3.2326,
+          "n": 86
+        }
+      },
+      "fit_rows": {
+        "a": 2.2176,
+        "b": 0.1515
+      },
+      "median": 6.9821
+    },
+    "exposed_host_other_ms": {
+      "commit": {
+        "ms": 3.6018,
+        "n": 70
+      },
+      "prefill": {
+        "ms": 5.6662,
+        "n": 10
+      }
+    }
+  },
+  "reassembled": {
+    "from": "results/orin/costmodel/orin/fast_dllm_v2.json",
+    "by": "logs/costmodel/p6_orin_profiles.py"
+  }
+}

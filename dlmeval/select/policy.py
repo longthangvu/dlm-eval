@@ -1,9 +1,9 @@
 """Policy and host cost per forward against carried c,
-and the Phase 2d host check.
+and the host check.
 
-    python -m dlmeval.select.policy --model sdar --steps results/costmodel/ws/policy/summary/steps.csv \
-        --hostops results/costmodel/ws/hostops.json --hostcount results/costmodel/ws/hostcount_sdar_d3.json \
-        --out results/costmodel/ws/policy_sdar.json
+    python -m dlmeval.select.policy --model sdar --steps <C>/policy/summary/steps.csv \
+        --hostops <C>/hostops.json --hostcount <C>/hostcount_sdar_d3.json \
+        --out <C>/policy_sdar.json      # <C>: the host's calibration directory
 
 From dlmeval.profile.analyze's steps.csv (the d = 3 calibration profile), per denoising-step forward
 grouped by (kind, rows): the median `policy_gpu_ms` (kernels after the forward, before the next one) and

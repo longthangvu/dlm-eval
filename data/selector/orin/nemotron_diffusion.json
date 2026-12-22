@@ -1,0 +1,510 @@
+{
+  "host": "orin",
+  "model": "nemotron_diffusion",
+  "artifact": "artifacts/nemotron_diffusion_bare_bf16_orin_k0_k1_k2_c1_k7_tir_g3_tw_cap4k",
+  "mem_budget_gib": {
+    "value": 13.5,
+    "tier": "bound"
+  },
+  "datasheet": {
+    "bw_GBps": {
+      "value": 102.4,
+      "tier": "bound"
+    }
+  },
+  "tvm_commit": "ea01542b9ca3",
+  "workspace_commit": null,
+  "peaks": {
+    "bw_GBps": {
+      "value": 74.4,
+      "tier": "floor"
+    },
+    "gemm_TFLOPs": {
+      "value": 7.3,
+      "tier": "floor"
+    }
+  },
+  "forward": {
+    "block": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 88.678,
+          "512": 89.7898,
+          "1024": 91.0225,
+          "2048": 93.1619,
+          "3072": 95.3125
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 10.721818403831529,
+          "512": 10.721818403831529,
+          "1024": 9.024503327901911,
+          "2048": 10.096405083289032,
+          "3072": 10.096405083289032
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 89.1731,
+          "512": 89.7354,
+          "1024": 90.8843,
+          "2048": 92.9594,
+          "3072": 94.847
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 2.7596,
+          "512": 2.7596,
+          "1024": 2.1025,
+          "2048": 0.5169,
+          "3072": 0.7122
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s2.json, results/orin/kinds_orin_nemotron_diffusion.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 94.3037,
+          "512": 94.7259,
+          "1024": 95.6839,
+          "2048": 97.6,
+          "3072": 99.5161
+        },
+        "tier": "floor"
+      }
+    },
+    "commit": {
+      "rows": 32,
+      "ms": {
+        "value": {
+          "256": 91.1839,
+          "512": 92.2712,
+          "1024": 93.7125,
+          "2048": 95.0583,
+          "3072": 96.1429
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 9.307883441530228,
+          "512": 9.307883441530228,
+          "1024": 6.623845400181973,
+          "2048": 9.193542860798797,
+          "3072": 9.193542860798797
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 90.8135,
+          "512": 92.0636,
+          "1024": 92.2424,
+          "2048": 94.2877,
+          "3072": 96.0987
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.457527078805718,
+          "512": 0.457527078805718,
+          "1024": 0.9102762370909638,
+          "2048": 0.3479644185947838,
+          "3072": 0.374
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s2.json, results/orin/kinds_orin_nemotron_diffusion.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 94.3037,
+          "512": 94.7259,
+          "1024": 95.6839,
+          "2048": 97.6,
+          "3072": 99.5161
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m1": {
+      "rows": 64,
+      "ms": {
+        "value": {
+          "256": 111.7083,
+          "512": 113.1364,
+          "1024": 117.2702,
+          "2048": 119.9394,
+          "3072": 120.6831
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 6.752519742474844,
+          "512": 6.752519742474844,
+          "1024": 5.564135579916078,
+          "2048": 2.5586588166557056,
+          "3072": 2.5586588166557056
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 108.9908,
+          "512": 109.8074,
+          "1024": 114.3856,
+          "2048": 119.3033,
+          "3072": 122.5658
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 0.4288,
+          "512": 0.4462,
+          "1024": 0.2828,
+          "2048": 0.341,
+          "3072": 0.9439
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s2.json, results/orin/kinds_orin_nemotron_diffusion.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 96.3958,
+          "512": 97.3538,
+          "1024": 99.2699,
+          "2048": 103.1021,
+          "3072": 106.9343
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m2": {
+      "rows": 96,
+      "ms": {
+        "value": {
+          "256": 144.0117,
+          "512": 144.4434,
+          "1024": 147.0434,
+          "2048": 155.3602,
+          "3072": 161.3418
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 7.037382659023311,
+          "512": 7.037382659023311,
+          "1024": 10.92413862449177,
+          "2048": 11.092024866228549,
+          "3072": 11.092024866228549
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 141.2328,
+          "512": 142.2927,
+          "1024": 143.2514,
+          "2048": 149.9929,
+          "3072": 152.8502
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 2.872518768087096,
+          "512": 2.872518768087096,
+          "1024": 2.284340276428315,
+          "2048": 3.2451965686843507,
+          "3072": 3.2451965686843507
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s2.json, results/orin/kinds_orin_nemotron_diffusion.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 98.6644,
+          "512": 100.1015,
+          "1024": 102.9756,
+          "2048": 108.7239,
+          "3072": 114.4722
+        },
+        "tier": "floor"
+      }
+    },
+    "block_m3": {
+      "rows": 128,
+      "ms": {
+        "value": {
+          "256": 164.9491,
+          "512": 170.7362,
+          "1024": 174.0689,
+          "2048": 186.1345,
+          "3072": 192.2215
+        },
+        "tier": "measured",
+        "graphs": "static regions",
+        "spread": {
+          "256": 9.673806251046793,
+          "512": 9.673806251046793,
+          "1024": 3.364315069936183,
+          "2048": 2.2255224272624043,
+          "3072": 2.2255224272624043
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_tw_s2.json"
+      },
+      "ms_nograph": {
+        "value": {
+          "256": 160.1837,
+          "512": 161.2277,
+          "1024": 167.5839,
+          "2048": 175.4629,
+          "3072": 182.4742
+        },
+        "tier": "measured",
+        "spread": {
+          "256": 5.5066357777903665,
+          "512": 5.5066357777903665,
+          "1024": 2.0843266380882888,
+          "2048": 3.1972526075995598,
+          "3072": 3.1972526075995598
+        },
+        "source": "fastest of Phase 2, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s1.json, results/orin/costmodel/orin/kinds_nemotron_diffusion_ng_s2.json, results/orin/kinds_orin_nemotron_diffusion.json"
+      },
+      "floor_ms": {
+        "value": {
+          "256": 123.5498,
+          "512": 125.4659,
+          "1024": 129.2981,
+          "2048": 136.9624,
+          "3072": 144.6268
+        },
+        "tier": "floor"
+      }
+    }
+  },
+  "prefill": {
+    "prefill": {
+      "ms": {
+        "value": {
+          "64": 119.5717,
+          "128": 178.7037,
+          "256": 356.0284,
+          "512": 702.5888,
+          "1024": 1493.9334
+        },
+        "tier": "measured"
+      }
+    },
+    "prefill_last": {
+      "ms": {
+        "value": {
+          "64": 116.2352,
+          "128": 170.4104,
+          "256": 327.389,
+          "512": 634.847,
+          "1024": 1349.2574
+        },
+        "tier": "measured"
+      }
+    }
+  },
+  "graph": {
+    "block": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.0,
+      "replay_saving_ms": -0.1947,
+      "static_bytes": 739576,
+      "per_key_bytes": 7404322,
+      "keys": 12,
+      "capture_overhead_measured_ms": -0.6982
+    },
+    "block_m1": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.6972,
+      "replay_saving_ms": -2.203,
+      "static_bytes": -2146614,
+      "per_key_bytes": 9298020,
+      "keys": 12
+    },
+    "block_m2": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.0,
+      "replay_saving_ms": -3.3747,
+      "static_bytes": 1212974,
+      "per_key_bytes": 9170070,
+      "keys": 12,
+      "capture_overhead_measured_ms": -0.7133
+    },
+    "block_m3": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.0,
+      "replay_saving_ms": -3.2008,
+      "static_bytes": -5434957,
+      "per_key_bytes": 11960148,
+      "keys": 12,
+      "capture_overhead_measured_ms": -1.6557
+    },
+    "commit": {
+      "tier": "measured",
+      "capture_overhead_ms": 0.0,
+      "replay_saving_ms": -0.3115,
+      "static_bytes": 1159043,
+      "per_key_bytes": 8106685,
+      "keys": 12,
+      "capture_overhead_measured_ms": -0.2317
+    }
+  },
+  "compile": {
+    "tier": "measured",
+    "artifacts": [
+      {
+        "artifact": "nemotron_diffusion_bare_bf16_orin_k0_k1_k2_c1_k7_tir_g3_tw_cap4k",
+        "model": "nemotron_diffusion",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits_r2+cuda_graph_twins+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "twins",
+        "graph_kinds": [
+          "block",
+          "commit",
+          "block_m1",
+          "block_m2",
+          "block_m3"
+        ],
+        "kv_cap": 4096,
+        "compile_s": 112.7,
+        "lift_params_s": 58.2,
+        "tasks_static": 27,
+        "tasks_dynamic": 45,
+        "new_tasks": 63,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/orin/nemotron_diffusion_bf16/selected_k0_k1_k2_c1_k7_tir_g3",
+        "db_tune_s": 2070.0,
+        "so_bytes": 8781056,
+        "params_bytes": 7663359004,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "b6861a9d9341 (dirty) (from SYNC_STAMP)",
+        "wall_s": 422.8,
+        "peak_rss_gib": 12.62,
+        "exit": 0
+      },
+      {
+        "artifact": "nemotron_diffusion_bare_bf16_orin_k0_k1_k2_c1_k7_tir_g3_ng",
+        "model": "nemotron_diffusion",
+        "pipeline": "bare_default+meta_schedule_best+lift_params+cublas+matmul_out_model+combine_matmul+kv_inplace_tir+kv_replace_inplace+kv_bias_inplace+guesses3+last_logits_r2+gqa_stack",
+        "adaptations": [
+          "guesses:3"
+        ],
+        "graph": "none",
+        "graph_kinds": [],
+        "kv_cap": null,
+        "compile_s": 71.1,
+        "lift_params_s": 57.0,
+        "tasks_static": 27,
+        "tasks_dynamic": 45,
+        "new_tasks": 63,
+        "reused_row_selection": true,
+        "applied_db": "results/tune/orin/nemotron_diffusion_bf16/selected_k0_k1_k2_c1_k7_tir_g3",
+        "db_tune_s": 2070.0,
+        "so_bytes": 2708536,
+        "params_bytes": 7663359004,
+        "tvm_commit": "ea01542b9ca3",
+        "workspace_commit": "b6861a9d9341 (dirty) (from SYNC_STAMP)",
+        "wall_s": 329.5,
+        "peak_rss_gib": 12.87,
+        "exit": 0
+      }
+    ]
+  },
+  "memory": {
+    "kv_bytes_per_row": 106496,
+    "kv_cap": 4096,
+    "kv_fixed_bytes": 436207616,
+    "params_bytes": 7663359004,
+    "rest_bytes": 3565185144,
+    "rest_tier": "measured",
+    "rest_source": "results/orin/costmodel/orin/policy/nemotron_diffusion_d3/untraced/profile_summary.json device_used_peak_gib - params - KV(4096) - graphs (calibration run)"
+  },
+  "host_ops": {
+    "tier": "measured",
+    "t_op_us": 6.329,
+    "t_launch_us": 23.093,
+    "t_dev_op_us": 29.422,
+    "t_sync_us": 7.658,
+    "t_d2h_us": 24.612,
+    "vm": {
+      "model": "sdar",
+      "artifact": "artifacts/sdar_bare_bf16_orin_k0_k1_k2_c1_k7_tir_fold_g3_tw_cap4k",
+      "kind": "block",
+      "rows": 4,
+      "past": 256,
+      "graphed": false,
+      "t_vm_us": 1450.125
+    }
+  },
+  "policy": {
+    "tier": "measured",
+    "model": "nemotron_diffusion",
+    "steps_csv": "results/orin/costmodel/orin/policy/summary/steps.csv",
+    "steps": 616,
+    "policy_gpu_ms": {
+      "by_kind_rows": {
+        "step|32": {
+          "median": 1.0639,
+          "n": 98
+        },
+        "step|64": {
+          "median": 1.6307,
+          "n": 20
+        },
+        "step|96": {
+          "median": 2.6547,
+          "n": 20
+        },
+        "step|128": {
+          "median": 3.5221,
+          "n": 478
+        }
+      },
+      "fit_rows": {
+        "a": 0.2013,
+        "b": 0.0259
+      },
+      "median": 3.5165
+    },
+    "exposed_host_ms": {
+      "by_kind_rows": {
+        "step|32": {
+          "median": 11.4054,
+          "n": 98
+        },
+        "step|64": {
+          "median": 6.7938,
+          "n": 20
+        },
+        "step|96": {
+          "median": 13.6197,
+          "n": 20
+        },
+        "step|128": {
+          "median": 14.0818,
+          "n": 478
+        }
+      },
+      "fit_rows": {
+        "a": 9.6743,
+        "b": 0.034
+      },
+      "median": 13.9605
+    },
+    "exposed_host_other_ms": {
+      "commit": {
+        "ms": 3.4723,
+        "n": 67
+      },
+      "prefill": {
+        "ms": 2.9775,
+        "n": 10
+      }
+    }
+  },
+  "reassembled": {
+    "from": "results/orin/costmodel/orin/nemotron_diffusion.json",
+    "by": "logs/costmodel/p6_orin_profiles.py"
+  }
+}

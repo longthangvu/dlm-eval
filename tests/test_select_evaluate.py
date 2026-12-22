@@ -1,5 +1,7 @@
 """dlmeval/select/evaluate.py on a synthetic grid."""
 
+import json
+
 import pytest
 
 from dlmeval.select import evaluate as V
@@ -15,7 +17,7 @@ def grid(**ms):
 def test_regret_net_and_harm():
     g = grid(c0=(100, 100), x=(60, 110), y=(80, 80))
     ok = dict.fromkeys(g, True)
-    s = V.score_modes(g, {"fixed:tir": "c0", "cost": "x", "gpu_only": "y", "rule10": "z"}, TASKS, ok)
+    s = V.score_modes(g, {"fixed:tir": "c0", "cost": "x", "gpu_only": "y", "host_width": "z"}, TASKS, ok)
     assert s["best"] == "y"
     m = s["modes"]
     assert m["cost"]["net"] == pytest.approx(0.15) and m["cost"]["regret"] == pytest.approx(85 / 80 - 1)
@@ -23,7 +25,7 @@ def test_regret_net_and_harm():
     assert m["cost"]["task_net"] == pytest.approx({"a": 0.4, "b": -0.1})
     assert m["gpu_only"]["regret"] == 0 and m["gpu_only"]["harmful"] == []
     assert m["fixed:tir"]["net"] == 0 and m["fixed:tir"]["harmful"] == []
-    assert m["rule10"] == {"config": "z", "measured": False}
+    assert m["host_width"] == {"config": "z", "measured": False}
 
 
 def test_a_gate_failure_cannot_be_the_best():
@@ -49,12 +51,12 @@ def test_noise_is_harmful_but_within_the_interval():
 def test_summary_counts_tasks_and_skips_unmeasured():
     g = grid(c0=(100, 100), x=(60, 110))
     ok = dict.fromkeys(g, True)
-    a = V.score_modes(g, {"fixed:tir": "c0", "cost": "x", "rule10": "x"}, TASKS, ok)
-    b = V.score_modes(g, {"fixed:tir": "c0", "cost": "c0", "rule10": "z"}, TASKS, ok)
+    a = V.score_modes(g, {"fixed:tir": "c0", "cost": "x", "host_width": "x"}, TASKS, ok)
+    b = V.score_modes(g, {"fixed:tir": "c0", "cost": "c0", "host_width": "z"}, TASKS, ok)
     s = V.summarize([a, b])
     assert s["cost"]["pairs"] == 2 and s["cost"]["harmful"] == 1 and s["cost"]["cells"] == 4
     assert s["cost"]["mean_net"] == pytest.approx(0.075) and s["cost"]["max_regret"] == pytest.approx(200 / 170 - 1)
-    assert s["rule10"]["pairs"] == 1
+    assert s["host_width"]["pairs"] == 1
 
 
 def test_paired_uses_common_requests_only():
@@ -76,24 +78,13 @@ def test_run_names(name, model, want):
     assert (c and V.C.label(c)) == want
 
 
-FREEZE = """---
-status: {status}
----
-**Accepted by the user at:** 2026-12-19T20:23:24-05:00
-## Choices
-
-| host | model | cost | fixed:tir |
-|---|---|---|---|
-| ws | sdar | `fold=1 d=2 G=- build=twin` | `fold=0 d=0 G=block build=twin` |
-"""
-
-
-def test_freeze_table():
-    at, ch = V.parse_freeze(FREEZE.format(status="accepted"))
+def test_freeze_table(tmp_path):
+    (tmp_path / "freeze.json").write_text(json.dumps({
+        "accepted_at": "2026-12-19T20:23:24-05:00",
+        "choices": {"ws": {"sdar": {"cost": "fold=1 d=2 G=- build=twin", "fixed:tir": "fold=0 d=0 G=block build=twin"}}}}))
+    at, ch = V.load_freeze(tmp_path)
     assert at.isoformat() == "2026-12-19T20:23:24-05:00"
     assert ch == {("ws", "sdar"): {"cost": "fold=1 d=2 G=- build=twin", "fixed:tir": "fold=0 d=0 G=block build=twin"}}
-    with pytest.raises(ValueError, match="not accepted"):
-        V.parse_freeze(FREEZE.format(status="proposed"))
 
 
 def test_step_log_walls():
@@ -114,8 +105,8 @@ def test_quality_is_a_one_sided_loss():
 def test_why_names_the_real_difference():
     a = {"fold": False, "d": 1, "graphs": [], "build": "ng"}
     assert V.why("argmax_g", a, {**a, "d": 3, "build": "twin"}).startswith("fewest forwards")
-    assert "default graphs" in V.why("fixed:sys", a, {**a, "graphs": ["block"], "build": "twin"})
-    assert "twin build" in V.why("rule10", a, {**a, "build": "twin"})
+    assert "default graphs" in V.why("host_width", a, {**a, "graphs": ["block"], "build": "twin"})
+    assert "twin build" in V.why("gpu_only", a, {**a, "build": "twin"})
 
 
 def test_memory_flags():

@@ -1,5 +1,4 @@
-"""dlmeval.select.configure on a synthetic port, profile and workloads (plan 20261218-ws-hw-aware-configuration,
-Phase 5)."""
+"""dlmeval.select.configure on a synthetic port, profile and workloads; the shipped selector against its freeze."""
 
 import copy
 import json
@@ -12,7 +11,7 @@ from dlmeval.select import configure as C
 PORT = types.SimpleNamespace(CONFIG_SPACE={
     "fold": (False,), "d": (0, 1, 2, 3),
     "graph_candidates": ("block", "commit", "block_m1"), "graph_default": ("block", "commit"), "key_period": 4,
-    "deploy": {"export": ["--kv-replace", "inplace"], "tag": "_rep", "row_tag": "_rep"}})
+    "deploy": {}})
 
 
 def _profile(budget=1.0, graph=True):
@@ -99,19 +98,16 @@ def test_best_twin_takes_positive_value_kinds_under_the_budget():
     assert tight.best_twin(False, 0)[0]["graphs"] == ()  # graph mode, nothing graphed whole
     tighter = _space(budget=0.09)                           # not even params + the fixed KV buffer
     assert tighter.best_twin(False, 0)[0] is None
-    args, _ = sp.export_args(sp.config(False, 0, (), "twin"))
-    assert args[args.index("--cuda-graph-twins") + 1] == "none"
     assert sp.runner_args(sp.config(False, 0, (), "twin")) == "reuse_inputs=True,graph_kinds=none"
 
 
-def test_g_is_fixed_empty_in_every_mode_but_default_graphs():
+def test_g_is_fixed_empty_in_every_mode():
     sp = _space()
     assert all(c["graphs"] == () for c in sp.candidates()) and {c["build"] for c in sp.candidates()} == {"twin", "ng"}
+    assert C.MODES == ("cost", "argmax_g", "gpu_only", "host_width")
     for mode in C.MODES:
         c, why = _space().select(mode)
-        if mode == "default_graphs":
-            assert c["graphs"] == ("block", "commit")
-        elif why.get("fallback") != "c0":
+        if why.get("fallback") != "c0":
             assert c["graphs"] == (), mode
             assert c["build"] == "twin" or mode == "cost"
 
@@ -138,8 +134,6 @@ def test_cost_rule_and_fallback_to_c0():
     assert p["net"] - p["sigma"] > 0.02
     c, why = _space().select("cost", k=1e6, theta=0.02)
     assert c == sp.tir() and why["fallback"] == "c0"
-    c, _ = _space().select("rule10")
-    assert c["d"] in (0, 1)
 
 
 def test_modes_differ_in_objective_only():
@@ -153,54 +147,69 @@ def test_modes_differ_in_objective_only():
     assert sp.fixed("d=1,graphs=block_m1")["build"] == "twin"
 
 
-def test_orin_sys_row_has_no_graphs_and_rule10_respects_the_budget(monkeypatch):
-    for host, g in (("orin", ()), ("ws", ("block", "commit"))):
-        monkeypatch.setitem(C.SYS[host], "syn", (False, 1))
-        c = _space(host=host).fixed("sys")
-        assert c["graphs"] == g and c["d"] == 1 and c["build"] == ("twin" if g else "ng")
-    monkeypatch.setitem(C.SYS["orin"], "syn", (False, 0))
-    tight = _space(budget=0.09, host="orin")  # no graph-mode configuration fits, its d = 0 fallback included
-    c, why = tight.select("rule10")
-    assert c == tight.tir() and why["fallback"] == "c0"
-
-
 def test_no_graph_host_is_plain():
     sp = _space(graph=False, host="m4")
     assert {c["build"] for c in sp.candidates()} == {"plain"}
     assert sp.tir() == {"fold": False, "d": 0, "graphs": (), "build": "plain"}
-    args, art = sp.export_args(sp.config(False, 1))
-    assert "--cuda-graph-twins" not in args and "--selection-row" not in args and "--cublas" not in args
-    assert art == "artifacts/syn_bare_fp16_m4_k0_k2_c1_k7_tir_rep_g1"
+    assert sp.runner_args(sp.config(False, 1)) == "reuse_inputs=True,guesses=1"
 
 
 def test_deployment_schema(tmp_path):
     sp = _space(transfer={"syn": {"nofold": 0.01}})
-    paths = {"port": "dlmeval/models/sdar/replay.py"}
-    dep = C.deployment(sp, "cost", paths, 1.0, 0.02)
-    for k in ("model", "host", "mode", "rule", "config", "label", "c0", "export_args", "artifact", "runner_args",
+    f = tmp_path / "in.json"
+    f.write_text("{}")
+    dep = C.deployment(sp, "cost", {"profile": f}, 1.0, 0.02)
+    for k in ("model", "host", "mode", "rule", "config", "label", "c0", "dlmeval_config", "runner_args",
               "prediction", "screens", "candidates", "inputs"):
         assert k in dep
-    a = dep["export_args"]
-    assert a[a.index("--guesses") + 1] == "1"
-    assert a[a.index("--cuda-graph-twins") + 1] == "none"
-    assert a[a.index("--selection-row") + 1] == "k0_k1_k2_c1_r1_k7_tir_rep_g3_cap8k"
-    assert "--kv-replace" in a
+    assert dep["dlmeval_config"] is None  # a synthetic port has no configs/<model>.toml
     assert dep["runner_args"] == "reuse_inputs=True,guesses=1,graph_kinds=none"
-    assert dep["artifact"] == "artifacts/syn_bare_bf16_ws_k0_k1_k2_c1_r1_k7_tir_rep_g1_tw-none_cap8k"
     assert dep["prediction"]["sigma_parts"]["transfer"] == 0.01
-    assert len(dep["inputs"]["port"]["sha256"]) == 64
+    assert len(dep["inputs"]["profile"]["sha256"]) == 64
     json.dumps(dep)  # serializable
 
 
-def test_dry_run_touches_nothing(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(C, "load_space", lambda *a, **k: (_space(), {"port": "dlmeval/models/sdar/replay.py"}))
+def test_main_prints_and_writes_once(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "in.json"
+    f.write_text("{}")
+    monkeypatch.setattr(C, "load_space", lambda *a, **k: (_space(), {"profile": f}))
     out = tmp_path / "dep.json"
-    C.main(["syn", "--host", "ws", "--dry-run", "--out", str(out)])
-    txt = capsys.readouterr().out
-    assert "dlmeval.build.export syn --host ws" in txt and "dlmeval.report.gate gsm8k" in txt
-    assert not out.exists()
+    C.main(["syn", "--host", "ws", "--print", "--out", str(out)])
+    assert "mode cost" in capsys.readouterr().out and not out.exists()
     C.main(["syn", "--host", "ws", "--mode", "fixed:tir", "--out", str(out)])
     assert json.loads(out.read_text())["label"] == "fold=0 d=0 G=block+commit build=twin"
+    with pytest.raises(SystemExit, match="never overwritten"):
+        C.main(["syn", "--host", "ws", "--mode", "fixed:tir", "--out", str(out)])
+
+
+def test_freeze_reproduced():
+    """The shipped inputs hash to the freeze, and the selector reproduces every frozen choice of the shipped modes."""
+    from dlmeval import paths
+    from dlmeval.select import freeze
+
+    data = paths.REPO / "data" / "selector"
+    fz = freeze.load(data)
+    assert freeze.check_inputs(data, fz) == []
+    rows, bad = freeze.check_choices(data, fz)
+    assert len(rows) == 9 * 5 and bad == []
+
+
+def test_cost_choices_map_to_grid_configs():
+    from dlmeval import configs
+    from dlmeval.select import freeze
+
+    fz = freeze.load(C.P.REPO / "data" / "selector")
+    for host, models in fz["choices"].items():
+        for model in models:
+            sp, _ = C.load_space(model, host)
+            for mode in fz["modes"]:
+                c = sp.select(mode, k=fz["k"], theta=fz["theta"])[0]
+                name = sp.dlmeval_config(c)
+                assert name is not None, (host, model, mode)
+                got = configs.resolve(model, host, name).args_dict()
+                if got.get("guesses") == "0":  # the runner's default, explicit in the grid cells
+                    del got["guesses"]
+                assert got == dict(kv.split("=", 1) for kv in sp.runner_args(c).split(","))
 
 
 def test_ports_declare_deploy_hooks():
@@ -208,9 +217,9 @@ def test_ports_declare_deploy_hooks():
 
     for m in ("sdar", "nemotron_diffusion", "fast_dllm_v2"):
         cs = importlib.import_module(f"dlmeval.models.{m}.replay").CONFIG_SPACE
-        assert {"export", "tag", "row_tag"} <= set(cs["deploy"])
+        assert set(cs["deploy"]) <= {"fold_runner"}
         if True in cs["fold"]:
-            assert cs["deploy"]["fold_export"] == ["--fold"] and cs["deploy"]["fold_runner"]
+            assert cs["deploy"]["fold_runner"] == ["merge_commit=True"]
 
 
 def test_one_sided_gate_fails_only_on_a_loss():

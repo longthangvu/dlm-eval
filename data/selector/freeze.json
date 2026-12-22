@@ -1,0 +1,213 @@
+{
+ "accepted_at": "2026-12-19T20:23:24-05:00",
+ "k": 0.0,
+ "theta": 0.02,
+ "note": "The calibration freeze of the configuration selector, accepted before any held-out run. data: the frozen inputs, byte-identical copies under data/selector/. code_historical: the sha256 of the code files at the freeze in the development workspace (the copies here differ by renamed imports and comments; equivalence is checked by reproducing the choices). choices: what each mode selected (rule10, default_graphs and fixed:sys are not shipped).",
+ "data": {
+  "m4/fast_dllm_v2.json": {
+   "sha256": "6b99289d020fe3ad142252153ea9eda249e9eeb7bff911d2d35a9821b66d86d9",
+   "source": "results/costmodel/m4/fast_dllm_v2.json"
+  },
+  "m4/nemotron_diffusion.json": {
+   "sha256": "3e53776eaef1d96f7de4f9e3938471570cf347d241a2e9210886f6dc2f596b33",
+   "source": "results/costmodel/m4/nemotron_diffusion.json"
+  },
+  "m4/sdar.json": {
+   "sha256": "76b9a315c6ac85ee01f99a1ca402087aed0667dd259148beb67c0d8046a42039",
+   "source": "results/costmodel/m4/sdar.json"
+  },
+  "orin/fast_dllm_v2.json": {
+   "sha256": "3ab8bba4f73e1ca50465d25a3f3e5116068e020f3c013903b9bc51cfffcecb8e",
+   "source": "results/costmodel/orin/fast_dllm_v2.json"
+  },
+  "orin/nemotron_diffusion.json": {
+   "sha256": "5643595ddc63b22e9dbee7236efd804440ef077a728ff0262c91468dc21f8cd7",
+   "source": "results/costmodel/orin/nemotron_diffusion.json"
+  },
+  "orin/sdar.json": {
+   "sha256": "a96354717944f8d7eac4fdb46c0841c46b062993084f9ab0f7f9f7f5b047f855",
+   "source": "results/costmodel/orin/sdar.json"
+  },
+  "orin/sdar_nofold.json": {
+   "sha256": "5bc20d7b9bf6aeebb50ea7c60d18315b5a7067fb96393c73b675396a932dcfe2",
+   "source": "results/costmodel/orin/sdar_nofold.json"
+  },
+  "workload/fast_dllm_v2_calib.json": {
+   "sha256": "46363adb217dfde98983e46dddd2f955efc0a09595cb6db2be66d7b5aa69d53c",
+   "source": "results/costmodel/workload/fast_dllm_v2_calib.json"
+  },
+  "workload/nemotron_diffusion_calib.json": {
+   "sha256": "e516ae72907ffcfdc04d594ccb94dd6fa7396920b11530aee40a56b6ffa512ce",
+   "source": "results/costmodel/workload/nemotron_diffusion_calib.json"
+  },
+  "workload/sdar_calib.json": {
+   "sha256": "1dcc3bd8135435123949d743200463a8e9ce09a65fdddaf6bd54340fa0b2fb03",
+   "source": "results/costmodel/workload/sdar_calib.json"
+  },
+  "workload/sdar_calib_fold.json": {
+   "sha256": "38eba53db46ce295e97a05addd7d2ebdd9b7329f1bab13fc17b4c0696677bb6b",
+   "source": "results/costmodel/workload/sdar_calib_fold.json"
+  },
+  "ws/fast_dllm_v2.json": {
+   "sha256": "9c99476d00be1fbbf1feffbf2dc53d5e5de74d29c44d0cee25fb1ebfe3ef067c",
+   "source": "results/costmodel/ws/fast_dllm_v2.json"
+  },
+  "ws/nemotron_diffusion.json": {
+   "sha256": "7eeeae8ebbdbce80de3b190cc74838c7203655ec392645cc4ac4301dea58528e",
+   "source": "results/costmodel/ws/nemotron_diffusion.json"
+  },
+  "ws/sdar.json": {
+   "sha256": "afcf61b408893be643a534d136f3b1158c47fda4a3213edc91aabcc0bec19d19",
+   "source": "results/costmodel/ws/sdar.json"
+  },
+  "ws/sdar_nofold.json": {
+   "sha256": "8f6605f46ce255c5dffbfcd2860e5105657908778e1a7aeec938221fc8d35a06",
+   "source": "results/costmodel/ws/sdar_nofold.json"
+  },
+  "ws/transfer.json": {
+   "sha256": "2a73bfaf6b3fd8c596f0ec9042e97fbd2f0dd639931ccaa192ca84e2f7c4cf5c",
+   "source": "results/costmodel/ws/transfer.json"
+  }
+ },
+ "code_historical": {
+  "dlm/models/fast_dllm_v2/replay.py": "75f21b0fc65c5e0f1e10a6d1145cd692a78311ac6090428ba9bbdb4679461c77",
+  "dlm/models/nemotron_diffusion/replay.py": "33c99954288a734e4925d0335eea1ee5d2c059853c8189f4723a7748c88f98d9",
+  "dlm/models/sdar/replay.py": "7bf87423a74b9ff4f116a6d14278cb99f0eb23262681210c582ab293a7fd7364",
+  "harness/costmodel/configure.py": "16c8a84a263ad2697e9ec47f1634b35d6ac799bba1d9bd3b95a96258fb5bacf9",
+  "harness/costmodel/estimate.py": "3cc37b8f7908c0cc5cac4ed5b27e892124dee10dc44330cef07ef65974ede8ca",
+  "harness/costmodel/workload.py": "ac0095414299fe305830d7faff49f8faaa50f6b96fd25d1f974497db16dcf642",
+  "hosts.toml": "fde954093f2403d45d1b827798694a6fc98e5b0ae684ce83aefef5575711ad8b",
+  "scripts/costmodel_p7.sh": "8d6fcf785d78fd2f6c8fb8dcd96066e21bd172ab906438de0f53b8a3192dd5a8"
+ },
+ "modes": [
+  "cost",
+  "argmax_g",
+  "gpu_only",
+  "host_width",
+  "fixed:tir"
+ ],
+ "choices": {
+  "ws": {
+   "sdar": {
+    "cost": "fold=1 d=2 G=- build=twin",
+    "argmax_g": "fold=1 d=2 G=- build=twin",
+    "gpu_only": "fold=1 d=2 G=- build=twin",
+    "host_width": "fold=1 d=2 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=block build=twin"
+   },
+   "nemotron_diffusion": {
+    "cost": "fold=0 d=2 G=- build=twin",
+    "argmax_g": "fold=0 d=3 G=- build=twin",
+    "gpu_only": "fold=0 d=2 G=- build=twin",
+    "host_width": "fold=0 d=2 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=block+commit build=twin"
+   },
+   "fast_dllm_v2": {
+    "cost": "fold=0 d=3 G=- build=twin",
+    "argmax_g": "fold=0 d=3 G=- build=twin",
+    "gpu_only": "fold=0 d=3 G=- build=twin",
+    "host_width": "fold=0 d=3 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=block build=twin"
+   }
+  },
+  "orin": {
+   "sdar": {
+    "cost": "fold=1 d=2 G=- build=twin",
+    "argmax_g": "fold=1 d=2 G=- build=twin",
+    "gpu_only": "fold=1 d=2 G=- build=twin",
+    "host_width": "fold=1 d=2 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=- build=ng"
+   },
+   "nemotron_diffusion": {
+    "cost": "fold=0 d=1 G=- build=ng",
+    "argmax_g": "fold=0 d=3 G=- build=twin",
+    "gpu_only": "fold=0 d=1 G=- build=twin",
+    "host_width": "fold=0 d=1 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=- build=ng"
+   },
+   "fast_dllm_v2": {
+    "cost": "fold=0 d=2 G=- build=twin",
+    "argmax_g": "fold=0 d=3 G=- build=twin",
+    "gpu_only": "fold=0 d=2 G=- build=twin",
+    "host_width": "fold=0 d=2 G=- build=twin",
+    "fixed:tir": "fold=0 d=0 G=- build=ng"
+   }
+  },
+  "m4": {
+   "sdar": {
+    "cost": "fold=1 d=2 G=- build=plain",
+    "argmax_g": "fold=1 d=2 G=- build=plain",
+    "gpu_only": "fold=1 d=2 G=- build=plain",
+    "host_width": "fold=1 d=2 G=- build=plain",
+    "fixed:tir": "fold=0 d=0 G=- build=plain"
+   },
+   "nemotron_diffusion": {
+    "cost": "fold=0 d=0 G=- build=plain",
+    "argmax_g": "fold=0 d=0 G=- build=plain",
+    "gpu_only": "fold=0 d=0 G=- build=plain",
+    "host_width": "fold=0 d=0 G=- build=plain",
+    "fixed:tir": "fold=0 d=0 G=- build=plain"
+   },
+   "fast_dllm_v2": {
+    "cost": "fold=0 d=1 G=- build=plain",
+    "argmax_g": "fold=0 d=3 G=- build=plain",
+    "gpu_only": "fold=0 d=1 G=- build=plain",
+    "host_width": "fold=0 d=1 G=- build=plain",
+    "fixed:tir": "fold=0 d=0 G=- build=plain"
+   }
+  }
+ },
+ "choices_not_shipped": {
+  "ws": {
+   "sdar": {
+    "rule10": "fold=1 d=2 G=- build=twin",
+    "default_graphs": "fold=1 d=2 G=block build=twin",
+    "fixed:sys": "fold=1 d=2 G=block build=twin"
+   },
+   "nemotron_diffusion": {
+    "rule10": "fold=0 d=2 G=- build=twin",
+    "default_graphs": "fold=0 d=2 G=block+commit build=twin",
+    "fixed:sys": "fold=0 d=2 G=block+commit build=twin"
+   },
+   "fast_dllm_v2": {
+    "rule10": "fold=0 d=3 G=- build=twin",
+    "default_graphs": "fold=0 d=3 G=block build=twin",
+    "fixed:sys": "fold=0 d=3 G=block build=twin"
+   }
+  },
+  "orin": {
+   "sdar": {
+    "rule10": "fold=1 d=2 G=- build=twin",
+    "default_graphs": "fold=1 d=2 G=block build=twin",
+    "fixed:sys": "fold=1 d=0 G=- build=ng"
+   },
+   "nemotron_diffusion": {
+    "rule10": "fold=0 d=1 G=- build=twin",
+    "default_graphs": "fold=0 d=1 G=block+commit build=twin",
+    "fixed:sys": "fold=0 d=0 G=- build=ng"
+   },
+   "fast_dllm_v2": {
+    "rule10": "fold=0 d=2 G=- build=twin",
+    "default_graphs": "fold=0 d=2 G=block build=twin",
+    "fixed:sys": "fold=0 d=2 G=- build=ng"
+   }
+  },
+  "m4": {
+   "sdar": {
+    "rule10": "fold=1 d=2 G=- build=plain",
+    "default_graphs": "fold=1 d=2 G=- build=plain",
+    "fixed:sys": "fold=1 d=2 G=- build=plain"
+   },
+   "nemotron_diffusion": {
+    "rule10": "fold=0 d=0 G=- build=plain",
+    "default_graphs": "fold=0 d=0 G=- build=plain",
+    "fixed:sys": "fold=0 d=0 G=- build=plain"
+   },
+   "fast_dllm_v2": {
+    "rule10": "fold=0 d=0 G=- build=plain",
+    "default_graphs": "fold=0 d=1 G=- build=plain",
+    "fixed:sys": "fold=0 d=0 G=- build=plain"
+   }
+  }
+ }
+}

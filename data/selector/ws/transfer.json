@@ -1,0 +1,15 @@
+{
+ "source": "results/report/20261218_costmodel_p3/residual.json",
+ "transfer_sigma": {
+  "sdar": {
+   "nofold": 0.004074600750372687,
+   "fold": 0.003966888341442559
+  },
+  "nemotron_diffusion": {
+   "nofold": 0.00691375296850045
+  },
+  "fast_dllm_v2": {
+   "nofold": 0.009667913558961504
+  }
+ }
+}

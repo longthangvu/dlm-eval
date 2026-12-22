@@ -69,10 +69,8 @@ CONFIG_SPACE = {"fold": (False, True), "d": (0, 1, 2, 3),
                 "graph_candidates": ("block", "block_m1", "block_m2", "block_m3", "fold"),
                 "graph_default": ("block",),  # the export default (`--cuda-graph`) (c0)
                 "key_period": 4,  # tokens per graph key of a candidate kind (one past per block): K_max = ceil(budget / key_period) + 1
-                # dlmeval.select.configure: export flags / artifact tags / runner args a configuration adds
-                # (`row_tag`: the g3 kernel-selection row both fold variants reuse, scripts/costmodel_p2.sh)
-                "deploy": {"export": [], "tag": "", "fold_export": ["--fold"], "fold_tag": "_fold",
-                           "fold_runner": ["merge_commit=True"], "row_tag": "_fold"}}
+                # dlmeval.select.configure: runner args a configuration adds (the fold runs as merge_commit)
+                "deploy": {"fold_runner": ["merge_commit=True"]}}
 
 
 def _budget_end(past: int, meta: dict, req: dict | None) -> bool:

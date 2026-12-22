@@ -1,7 +1,11 @@
 """Replay a logged decoding loop with D guessed states per forward.
 
-    python -m dlmeval.select.replay sdar --log results/loop/sdar/gsm8k_256 [--log ...] --guesses 1 2 3 \
-        --out results/loop/sdar/replay.json
+    python -m dlmeval.select.replay sdar --log <loop log dir> [--log ...] --guesses 0 1 2 3 4 5 6 \
+        [--exact [--workload [--fold]]] [--max-useful] --out <new file>.json
+
+The logs are written by dlmeval.select.log (the HF loop with every forward's state and predictions). The
+calibration workloads of the freeze (data/selector/workload/<m>_calib[_fold].json) are this command with
+--exact --workload [--fold] --guesses 0 1 2 3 on the gsm8k and humaneval 2048-token logs.
 
 The verification scheme (SSD's self-drafting chain): a unit is
 a run of denoising forwards whose states evolve together (a block, or a Fast-dLLM v2 window), with
@@ -175,7 +179,7 @@ def simulate(u: Unit, depth: int, policy, meta: dict, mask_id: int, guessable=No
 
 
 def replay(model: str, log_dirs: list[str], depths: list[int], exact: bool = False, workload: bool = False,
-           fold: bool = False) -> dict:
+           fold: bool = False, max_useful: bool = False) -> dict:
     """exact: apply the port's `guessable` rule and count forwards by (kind, carried guesses, rows)
     with its `segment_rows(kind, c)`.
     workload: add each depth's compiled workload, with the
@@ -206,6 +210,8 @@ def replay(model: str, log_dirs: list[str], depths: list[int], exact: bool = Fal
             hit1 = [a >= 1 for a in acc]
             run["depths"][str(D)] = {
                 "forwards": fw,
+                "accepted": acc,  # per guessing forward, in log order: the confirmed guesses (acceptance by position)
+                "accepted_by_position": [float(np.mean([a >= k for a in acc])) if acc else 0.0 for k in range(1, D + 1)],
                 "saved_of_steps": 1 - fw / steps if steps else 0.0,
                 "saved_of_request": (steps - fw) / total if total else 0.0,
                 "mean_accepted": float(np.mean(acc)) if acc else 0.0,
@@ -223,8 +229,23 @@ def replay(model: str, log_dirs: list[str], depths: list[int], exact: bool = Fal
                 from dlmeval.select import workload as W  # noqa: PLC0415
 
                 run["depths"][str(D)]["workload"] = W.build(port, units, sims, recs, reqs, meta, fold=fold)
+        if max_useful:
+            run["max_useful"] = useful(units, port.policy, meta, guessable)
         result["runs"].append(run)
     return result
+
+
+def useful(units: list[Unit], policy, meta: dict, guessable=None) -> dict:
+    """The widest guess chain that can pay: the longest logged unit (a chain can't confirm past the unit's end), and
+    the most guesses ever confirmed in one forward with an unbounded chain (any width beyond it confirms nothing on
+    these logs), with the distribution of confirmed guesses per forward."""
+    n_max = max((u.n for u in units), default=0)
+    acc = [a for u in units for a in simulate(u, max(n_max - 1, 1), policy, meta, meta["mask_id"], guessable)["accepted"]]
+    hist: dict = {}
+    for a in acc:
+        hist[str(a)] = hist.get(str(a), 0) + 1
+    return {"longest_unit_states": n_max, "max_confirmed": max(acc, default=0),
+            "confirmed_per_forward": dict(sorted(hist.items(), key=lambda kv: int(kv[0])))}
 
 
 def table(result: dict) -> str:
@@ -245,16 +266,26 @@ def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("model")
     p.add_argument("--log", action="append", required=True)
-    p.add_argument("--guesses", type=int, nargs="+", default=[1, 2, 3])
+    p.add_argument("--guesses", type=int, nargs="+", default=[1, 2, 3], help="guess depths d (0 to 6)")
     p.add_argument("--exact", action="store_true",
                    help="the port's exact-verification rule (guessable) and forwards by (kind, guesses, rows)")
     p.add_argument("--workload", action="store_true",
                    help="with --exact: each depth's compiled workload")
     p.add_argument("--fold", action="store_true", help="with --workload: the port's commit fold (SDAR merge_commit)")
-    p.add_argument("--out")
+    p.add_argument("--max-useful", action="store_true",
+                   help="per log: the longest unit and the most guesses ever confirmed with an unbounded chain")
+    p.add_argument("--out", help="a new file (refused if it exists)")
     args = p.parse_args(argv)
-    res = replay(args.model, args.log, args.guesses, exact=args.exact, workload=args.workload, fold=args.fold)
+    if args.out and pathlib.Path(args.out).exists():
+        raise SystemExit(f"replay: {args.out} exists (results are never overwritten)")
+    res = replay(args.model, args.log, args.guesses, exact=args.exact, workload=args.workload, fold=args.fold,
+                 max_useful=args.max_useful)
     md = table(res)
+    for r in res["runs"]:
+        if "max_useful" in r:
+            u = r["max_useful"]
+            md += (f"\n{pathlib.Path(r['log']).name}: longest unit {u['longest_unit_states']} states, at most "
+                   f"{u['max_confirmed']} guesses confirmed in one forward; per forward {u['confirmed_per_forward']}")
     if args.out:
         out = pathlib.Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
