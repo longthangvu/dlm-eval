@@ -1,9 +1,97 @@
 # 05 End-to-end evaluation
 
-> **Protocol: not frozen yet.** This page describes how request runs are made and recorded. The measurement
-> protocol will be frozen into `configs/protocol.toml` and this page before the final runs, and every run after
-> that records its hash. It will fix the sample sizes, repeats, the latency statistic and its interval, the
-> peak-memory counters, and the rule for reusing historical runs.
+> **Protocol 1.0, frozen 2026-12-22** (`configs/protocol.toml`). Every run records the file's sha256 in its manifest
+> (`protocol_sha256`). Editing the file makes later runs a different protocol, and `tests/test_protocol.py` fails when
+> the code and the file disagree. This page explains the file. Where they differ, the file wins.
+
+## The configurations
+
+| name | what it is |
+|---|---|
+| B0 | HF eager: the model's reference runner, bf16 |
+| B1 | `torch.compile` of `model.forward`: `dynamic=True` on CUDA, `dynamic=None` on MPS. The decoding loop stays eager |
+| B2 | generic TVM: the default pipeline, with MetaSchedule where it beats DLight. Graphs follow the preset: the ws `block` set, orin CUDA graphs, m4 fp16 |
+| c0 | the selection build at d = 0, fold off: the compiler and runtime improvements without the decoding transformation |
+| B3 | an aggressive fixed width, the same on every host: d = 3 (SDAR: fold on), graph set `{}` |
+| B4 | the frozen hardware-aware choice, the cost model's `cost` mode |
+
+B3 is not the best hardware-independent configuration. Its rule was set on 2026-12-21, after the grids had measured
+every width. For SDAR, d = 3 is structurally d = 2: its 4-step blocks cap a useful guess chain at 2.
+
+## The protocol
+
+**Request set.**
+- The first 50 documents (ids 0–49) of each of the seven tasks, identical on every host.
+- Latency pairs use ids 1–49.
+- Greedy decoding, batch 1, the chat template, and up to 2048 new tokens.
+- 0-shot, except mbpp and mbpp_plus (3-shot).
+- Every dataset is loaded at the revision `[request_set.datasets]` pins. `dlmeval.run.lm_eval` passes it to
+  `datasets.load_dataset`. These are the snapshots the published runs used.
+
+**Full-set quality** runs on ws only: all seven tasks, full sets, for B0, B1, B2 and B4.
+
+**Exclusions.** These requests are dropped from latency:
+- request 0;
+- the first request of each later slice (m4's 45-minute process slices);
+- for B1, every request in which `torch.compile` compiled a graph.
+
+When configurations are compared, the excluded set is the union over all of them, applied to each. The per-config
+lists are reported, and nothing is dropped silently.
+
+**Aggregation.**
+- Per (model, host, task): mean request latency = Σ latency ÷ n over the paired requests; speedup is the ratio of the
+  sums; tokens/s = Σ generated tokens ÷ Σ latency.
+- Across tasks: the geometric mean of per-task ratios. HumanEval+ folds into HumanEval (same prompts), and MBPP+ counts
+  once on the prompts it shares with MBPP.
+- Each latency ratio is reported with the generated lengths, the identical-output subset and the per-forward cost.
+
+**Statistics.**
+- Latency ratios: a 95% paired bootstrap over requests (2000 resamples, seed 0).
+- Accuracy: an exact McNemar test with Holm correction per model and comparison, and Wilson 95% intervals.
+
+**`torch.compile` (B1)** reports three numbers, kept apart:
+- **initial compilation:** request 0, and the cold compile with an empty Inductor cache;
+- **steady-state latency:** every request that compiled a graph excluded;
+- **observed latency:** dynamic recompilations included, only request 0 excluded.
+
+Each request also records `dynamo_graphs_compiled`, graph breaks, recompile-limit hits and the share of forwards that
+ran compiled.
+
+**Failures.**
+- orin retries a task once after a transient allocator out-of-memory error.
+- A request that still fails is recorded as failed, and its cell's n shows it.
+- A configuration that cannot run is reported as infeasible, with the reason. Nothing is substituted.
+
+**Repeats.** Some B4 cells decided between configurations by a margin under 5%: B4 against c0, or against the
+next-best measured cell. Each such cell, and the cell it was compared with, is repeated in an independent session on
+another day, on gsm8k and humaneval ids 0–49. The report gives the drift between the two sessions. The full suite is
+not repeated.
+
+**Environment.** `dlmeval.envrecord` records the following at the start and the end of every run:
+
+| host | recorded |
+|---|---|
+| ws | `nvidia-smi`: clocks, power limit, persistence mode, temperature, driver, GPU compute processes |
+| orin | `nvpmodel -q`, `jetson_clocks --show` (where readable without root), GPU and EMC frequency, every thermal zone |
+| m4 | `pmset -g`, `pmset -g therm`, OS version |
+| every host | versions, load average |
+
+**Historical runs.** A published run fills a final cell only when all of these hold:
+- **The executable is equivalent:** the same `artifact.json` sha256 for TVM. For HF and `torch.compile`: the same model
+  revision, dtype, torch, transformers and runner arguments.
+- **The runtime configuration is equivalent:** runner arguments, graph set, width and fold.
+- **The request ids and scoring are the same.**
+- **The runner code passed the equivalence checks on that host.**
+
+Anything else is cited as historical. Output agreement on a subset is supporting evidence only. Two more limits:
+- Historical runs carry no per-request peak memory, so memory cells come from new runs.
+- Historical Fast-dLLM v2 runs, in every configuration, had one extra device sync per request inside the timed
+  region: the runner's former prefill hook. Any pairing of historical and new Fast-dLLM v2 latency says so.
+
+**Equivalence** means:
+- token-identical responses, equal `generated_tokens` and equal forward counts, on the same request ids;
+- when a comparison fails, the reference runner is rerun the same day before concluding, to separate a code
+  difference from nondeterminism.
 
 ## Tasks
 
@@ -51,7 +139,7 @@ never synchronizes the device. Its baseline is read before the model loads. Each
 
 | host | counter | scope |
 |---|---|---|
-| ws (discrete CUDA GPU) | `nvml_used`: NVML device memory in use | device (the GPUs' other processes are recorded at start) |
+| ws (discrete CUDA GPU) | `nvml_used`: NVML device memory in use | device. No other compute process may use the GPU. Graphics contexts, such as a desktop's X server, are recorded at start |
 | orin (Jetson) | `meminfo_used`: `MemTotal − MemAvailable` | system, unified |
 | m4 (Metal) | `phys_footprint` of the process (Metal buffers included) | process |
 

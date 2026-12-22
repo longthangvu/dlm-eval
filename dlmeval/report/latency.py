@@ -14,7 +14,7 @@ sliced process (`slices.jsonl`), and any request in which torch.compile compiled
 
 Per cell: n paired, mean request wall (s), the ratio of summed walls to `hf` and to `tir`, mean forwards
 (`nfe`), generated tokens per second over the paired requests, and accuracy on the paired docs. Per config
-and model, the geometric mean of the per-task ratios. Writes latency.json and tables.md. Plan.
+and model, the geometric mean of the per-task ratios. Writes latency.json and tables.md.
 """
 
 from __future__ import annotations

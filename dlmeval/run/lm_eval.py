@@ -14,6 +14,8 @@ answers the cached requests from the file and goes on, so a long task runs as a 
 processes. lm-eval's own --use_cache can't do this: it saves only after the whole request list.
 This bounds per-process memory growth on MPS.
 Each slice also appends its summary (memory peaks) to <results_dir>/slices.jsonl.
+
+Every dataset is loaded at the revision configs/protocol.toml pins (dlmeval.protocol.pin_datasets).
 """
 
 from __future__ import annotations
@@ -181,4 +183,7 @@ class DLMEval(LM):
 
 
 if __name__ == "__main__":
+    from dlmeval import protocol
+
+    protocol.pin_datasets()  # the protocol's dataset revisions (configs/protocol.toml)
     cli_evaluate()

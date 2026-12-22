@@ -7,7 +7,9 @@ start and again at its end, so drift during a run shows.
 
 from __future__ import annotations
 
+import glob
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -49,18 +51,23 @@ def _nvidia() -> dict | None:
     if not s:
         return None
     vals = [v.strip() for v in s.splitlines()[0].split(",")]
-    return dict(zip(q.split(","), vals))
+    rec = dict(zip(q.split(","), vals))
+    apps = _cmd("nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader")
+    rec["compute_processes"] = [line.strip() for line in (apps or "").splitlines() if line.strip()]
+    return rec
 
 
 def _jetson() -> dict | None:
     if not shutil.which("nvpmodel") and not _read("/etc/nv_tegra_release"):
         return None
-    rec = {"nvpmodel": _cmd("nvpmodel", "-q"), "l4t": _read("/etc/nv_tegra_release")}
+    rec = {"nvpmodel": _cmd("nvpmodel", "-q"), "l4t": _read("/etc/nv_tegra_release"),
+           "jetson_clocks": _cmd("jetson_clocks", "--show")}  # None where it needs root
     for name, path in (("gpu_cur_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/cur_freq"),
                        ("gpu_max_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/max_freq"),
-                       ("emc_rate", "/sys/kernel/debug/bpmp/debug/clk/emc/rate"),
-                       ("thermal_zone0_mC", "/sys/class/thermal/thermal_zone0/temp")):
+                       ("emc_rate", "/sys/kernel/debug/bpmp/debug/clk/emc/rate")):
         rec[name] = _read(path)
+    rec["thermal_mC"] = {_read(f"{z}/type") or z.rsplit("/", 1)[-1]: _read(f"{z}/temp")
+                         for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*"))}
     return rec
 
 
@@ -85,6 +92,8 @@ def record() -> dict:
 
     rec = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "platform": platform.platform(),
            "machine": platform.machine(), "versions": _versions(), **presets.provenance()}
+    if hasattr(os, "getloadavg"):
+        rec["load_average"] = [round(x, 2) for x in os.getloadavg()]
     for key, fn in (("nvidia", _nvidia), ("jetson", _jetson), ("mac", _mac)):
         v = fn()
         if v:

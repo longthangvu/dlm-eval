@@ -7,7 +7,8 @@ Apache TVM, on NVIDIA CUDA and Apple Metal. This repository holds only what the 
 - the build, run, selection, profiling and report code;
 - one script per stage.
 
-> The measurement protocol (`docs/05_end_to_end.md`) and the specialized-engine baselines
+> The measurement protocol is frozen in `configs/protocol.toml` (version 1.0, 2026-12-22; explained in
+> `docs/05_end_to_end.md`), and every run records its hash. The specialized-engine baselines
 > (`docs/specialized_baselines.md`) are not final yet.
 
 ## Stages
