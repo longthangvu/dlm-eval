@@ -130,8 +130,9 @@ def tvm_dir() -> Path | None:
 
 
 def code_commit() -> str:
-    """This repository's commit (+ " (dirty)"). A derived copy (history/e34/copy.sh) has no history of its
-    own: its SOURCE file names the commit and the patches it was made from."""
+    """This repository's commit (+ " (dirty)"). A copy without git history of its own carries a SOURCE file naming
+    the commit it was made from: history/e34/copy.sh's patched copies (commit + patches), or a tree pushed to another
+    machine (commit + "(pushed copy)")."""
     source = paths.REPO / "SOURCE"
     if source.is_file():
         return source.read_text(encoding="utf-8").strip()

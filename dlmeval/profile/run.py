@@ -359,7 +359,8 @@ def _xctrace(child: list[str], env: dict, out: pathlib.Path, keep_report: bool) 
     # xctrace --launch need not hand the shell's environment or cwd to the target: pass what the child
     # needs explicitly (--env) and give it absolute paths (_absolute_paths)
     keep = ("DLM_PROFILE", "DLM_SIGNPOST_LIB", "PYTHONPATH", "HF_HOME", "HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE",
-            "TVM_TIRX_LIBRARY_PATH", "DLM_HOST_PRESET", "DYLD_LIBRARY_PATH", "PYTORCH_ENABLE_MPS_FALLBACK", "HOME", "PATH",
+            "TVM_TIRX_LIBRARY_PATH", "DLM_HOST_PRESET", "DLMEVAL_PRESET", "DLMEVAL_BACKEND", "DLMEVAL_OUT",
+            "DLMEVAL_ARTIFACTS", "DLMEVAL_TUNE", "DLMEVAL_TUNE_READONLY", "DLMEVAL_HISTORY", "DYLD_LIBRARY_PATH", "PYTORCH_ENABLE_MPS_FALLBACK", "HOME", "PATH",
             "TVM_METAL_PROFILE_DISPATCH")
     envs = [a for k in keep if env.get(k) for a in ("--env", f"{k}={env[k]}")]
     cmd = ["xcrun", "xctrace", "record", "--template", "Metal System Trace", "--output", str(trace), "--instrument", "os_signpost",
@@ -389,8 +390,8 @@ XCTRACE_GRACE_S = float(os.environ.get("DLM_XCTRACE_GRACE_S", "3600"))
 
 def _record_with_grace(cmd: list[str], env: dict, done: pathlib.Path, since: float) -> None:
     """Run `xctrace record`. The child writes `done` (its profile_requests.jsonl) when it finishes; an
-    xctrace still running XCTRACE_GRACE_S after that is hung (it can outlive its target and sit idle:
-   ), so it gets SIGTERM, then SIGKILL, and the recording
+    xctrace still running XCTRACE_GRACE_S after that is hung (it can outlive its target and sit idle), so it
+    gets SIGTERM, then SIGKILL, and the recording
     counts as failed (CalledProcessError), which the caller cleans up and the matrix resumes."""
     proc = subprocess.Popen(cmd, env=env, cwd=ROOT)
     finished_at = None

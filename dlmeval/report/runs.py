@@ -2,7 +2,7 @@
 
 A configuration (model, preset, name as in configs/<model>.toml) has, per task, at most one run:
   - new:        <DLMEVAL_OUT>/<model>/<preset>/<name>/<run id>/ (the completed one covering the most documents), or
-  - historical: under <DLMEVAL_HISTORY>/{<model>/ws | <host>/<model>/<host>}/ (the model's historical base):
+  - historical: under <DLMEVAL_HISTORY>/{<model>/ws | <host>/<model>/<host>, on a device <model>/<host>}/:
       - the directory configs/history.toml names: B0, B1, B2 (paper_hf, paper_tc_*, paper_tir[_cg]), and
         per model where a run sits elsewhere;
       - a grid cell `grid_[nofold_]<build>_d<d>[_<graph set>]`, and a named bare configuration that is one under
@@ -30,7 +30,10 @@ def history_base(model: str, preset: str) -> Path | None:
     h = paths.history()
     if h is None:
         return None
-    return h / (f"{model}/{preset}" if preset == "ws" else f"{preset}/{model}/{preset}")
+    # ws keeps its own runs at <model>/ws and the devices' pulled runs at <host>/<model>/<host>; on a device its own
+    # history is <model>/<host>
+    cands = [h / model / preset] if preset == "ws" else [h / preset / model / preset, h / model / preset]
+    return next((c for c in cands if c.is_dir()), cands[0])
 
 
 @functools.cache

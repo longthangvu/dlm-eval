@@ -186,3 +186,13 @@ def test_e34_patches_apply_in_order(tmp_path):
         assert r.returncode == 0, r.stdout + r.stderr
     for f in files:
         assert (tmp_path / f).read_bytes() == (paths.REPO / f).read_bytes(), f
+
+
+def test_history_base_on_a_device(tmp_path, monkeypatch):
+    """A device's own history is <model>/<host>; ws holds the pulled copy at <host>/<model>/<host>."""
+    monkeypatch.setenv("DLMEVAL_HISTORY", str(tmp_path))
+    assert runs.history_base("sdar", "orin") == tmp_path / "orin/sdar/orin"
+    (tmp_path / "sdar/orin").mkdir(parents=True)
+    assert runs.history_base("sdar", "orin") == tmp_path / "sdar/orin"
+    (tmp_path / "orin/sdar/orin").mkdir(parents=True)
+    assert runs.history_base("sdar", "orin") == tmp_path / "orin/sdar/orin"
