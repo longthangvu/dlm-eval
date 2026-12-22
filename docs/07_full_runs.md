@@ -7,6 +7,7 @@ The final evaluation combines the published runs (`DLMEVAL_HISTORY`) with the ru
 scripts/07_full.sh ws --dry-run            # every item for ws: its steps, done or left, and the existing runs it pairs with
 scripts/07_full.sh ws                      # run them on ws, in budget order
 scripts/07_full.sh ws --item 4 --item 4k   # only these items
+scripts/07_full.sh orin --model sdar       # only one model's steps (a device's disk: one model's builds at a time)
 ```
 
 Every step writes under `DLMEVAL_OUT` and skips what is finished, so you resume by rerunning the same command

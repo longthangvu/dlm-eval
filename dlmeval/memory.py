@@ -99,6 +99,23 @@ class MeminfoUsed(Counter):
 
     name, scope = "meminfo_used", "system, unified"
     PATH = "/proc/meminfo"
+    # The Tegra nvmap page pool keeps freed GPU pages, counted as used: while it holds pages, an allocation it serves
+    # does not move MemAvailable, and a peak above the baseline undercounts by up to the pool's size. Memory is
+    # measured with the pool off (docs/05_end_to_end.md, "Memory on orin"); its state is recorded with every reading.
+    NVMAP = "/sys/module/nvmap/parameters"
+
+    @classmethod
+    def nvmap(cls) -> dict:
+        out = {}
+        for k in ("enable_page_pools", "pool_size", "shrink_page_pools"):
+            try:
+                out[k] = Path(cls.NVMAP, k).read_text().strip()
+            except OSError:
+                out[k] = None
+        return out
+
+    def info(self) -> dict:
+        return {**super().info(), "nvmap": self.nvmap()}
 
     def read(self) -> int:
         total = avail = None

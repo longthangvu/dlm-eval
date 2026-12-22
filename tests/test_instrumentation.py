@@ -48,7 +48,12 @@ def test_meminfo_counter(tmp_path, monkeypatch):
     monkeypatch.setattr(memory.MeminfoUsed, "PATH", str(f))
     c = memory.MeminfoUsed()
     assert c.read() == 4_000_000 * 1024
-    assert c.info() == {"counter": "meminfo_used", "scope": "system, unified"}
+    nv = tmp_path / "nvmap"
+    nv.mkdir()
+    (nv / "enable_page_pools").write_text("N\n")
+    monkeypatch.setattr(memory.MeminfoUsed, "NVMAP", str(nv))
+    assert c.info() == {"counter": "meminfo_used", "scope": "system, unified",
+                        "nvmap": {"enable_page_pools": "N", "pool_size": None, "shrink_page_pools": None}}
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
@@ -144,7 +149,7 @@ def test_uninstrumented_run_records_memory_and_no_prefill():
     res = r.generate("p")
     m = res.metrics
     assert "prefill_latency_s" not in m and "decode_latency_s" not in m
-    assert m["peak_mem_counter"] == "rss" and m["peak_mem_bytes"] >= r.memory.baseline
+    assert m["peak_mem_counter"] == r.memory.counter.name and m["peak_mem_bytes"] >= r.memory.baseline
     assert m["peak_mem_above_baseline_bytes"] == m["peak_mem_bytes"] - r.memory.baseline
     assert r.syncs == 2  # around the timed region only
     assert r.prefill_timer is None and "forward" not in r.model.__dict__

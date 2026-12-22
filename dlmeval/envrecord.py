@@ -66,6 +66,8 @@ def _jetson() -> dict | None:
                        ("gpu_max_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/max_freq"),
                        ("emc_rate", "/sys/kernel/debug/bpmp/debug/clk/emc/rate")):
         rec[name] = _read(path)
+    rec["nvmap"] = {k: _read(f"/sys/module/nvmap/parameters/{k}")  # the page pool (dlmeval.memory.MeminfoUsed)
+                    for k in ("enable_page_pools", "pool_size", "shrink_page_pools")}
     rec["thermal_mC"] = {_read(f"{z}/type") or z.rsplit("/", 1)[-1]: _read(f"{z}/temp")
                          for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*"))}
     return rec

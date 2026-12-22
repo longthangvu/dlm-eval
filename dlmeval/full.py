@@ -2,6 +2,8 @@
 
     python -m dlmeval.full <preset> --dry-run            # what is done, what is left, what each item pairs with
     python -m dlmeval.full <preset> [--item ID]...       # run, in the file's order (on the preset's machine)
+    python -m dlmeval.full <preset> --model M [--item ID]...   # only model M's steps (a device's disk: one model's
+                                                              # builds at a time)
 
 Each item expands into dlmeval.steps steps. A finished step is skipped, so the same command resumes. Items with
 `needs` (a later phase) are listed and refused; items with `when` (a condition decided elsewhere) are listed and run
@@ -40,11 +42,11 @@ def _per_preset(v, preset: str):
     return v.get(preset, []) if isinstance(v, dict) else v
 
 
-def expand(item: dict, preset: str) -> list[steps.Step]:
-    """The steps of one item on `preset` (none if the item doesn't run there)."""
+def expand(item: dict, preset: str, only=()) -> list[steps.Step]:
+    """The steps of one item on `preset` (none if the item doesn't run there); `only`: these models only."""
     if preset not in item["hosts"]:
         return []
-    kind, models = item["kind"], item.get("models", list(configs.MODELS))
+    kind, models = item["kind"], [m for m in item.get("models", list(configs.MODELS)) if not only or m in only]
     n, args = item.get("n"), item.get("args", "")
     out: list[steps.Step] = []
     for m in models:
@@ -87,7 +89,7 @@ def expand(item: dict, preset: str) -> list[steps.Step]:
             pass
         else:
             raise SystemExit(f"configs/runs.toml item {item['id']}: unknown kind {kind!r}")
-    if kind == "microbench":
+    if kind == "microbench" and models:
         out.append(steps.microbench(preset, models))
     return out
 
@@ -127,6 +129,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--item", action="append", default=[], help="only these items (configs/runs.toml ids)")
     p.add_argument("--verbose", action="store_true", help="--dry-run: print each step's commands")
+    p.add_argument("--model", action="append", default=[], choices=configs.MODELS, help="only these models")
     a = p.parse_args(argv)
     presets.get(a.preset)
     if not a.dry_run and a.preset != presets.current():
@@ -138,7 +141,9 @@ def main(argv=None) -> int:
     for it in items():
         if a.preset not in it["hosts"] or (a.item and it["id"] not in a.item):
             continue
-        sts = expand(it, a.preset)
+        sts = expand(it, a.preset, a.model)
+        if not sts:
+            continue
         flag = (f" [needs {it['needs']}]" if it.get("needs") else "") + (f" [when {it['when']}]" if it.get("when") else "")
         print(f"\n[{it['id']}] {it['title']} ({it['kind']}, {len(sts)} steps){flag}", flush=True)
         if a.dry_run:
@@ -147,12 +152,14 @@ def main(argv=None) -> int:
         hold = bool(it.get("needs")) or (bool(it.get("when")) and it["id"] not in a.item)
         for s in sts:
             total += 1
-            left += not s.done
             if hold and not a.dry_run:
+                left += not s.done
                 print(f"[steps] {s.label}: held ({'needs ' + it['needs'] if it.get('needs') else 'conditional'})")
                 continue
-            if steps.run(s, dry_run=a.dry_run, show=a.verbose):
+            rc = steps.run(s, dry_run=a.dry_run, show=a.verbose)
+            if rc:
                 failed.append(f"{it['id']}: {s.label}")
+            left += not s.done and (a.dry_run or rc != 0)  # a step that ran without error is done now
     print(f"\n[full] {a.preset}: {total} steps, {total - left} done, {left} left" + (" (dry run)" if a.dry_run else ""))
     if failed:
         print("[full] FAILED:\n  " + "\n  ".join(failed))

@@ -72,7 +72,7 @@ not repeated.
 | host | recorded |
 |---|---|
 | ws | `nvidia-smi`: clocks, power limit, persistence mode, temperature, driver, GPU compute processes |
-| orin | `nvpmodel -q`, `jetson_clocks --show` (where readable without root), GPU and EMC frequency, every thermal zone |
+| orin | `nvpmodel -q`, `jetson_clocks --show` (where readable without root), GPU and EMC frequency, the nvmap page-pool parameters, every thermal zone |
 | m4 | `pmset -g`, `pmset -g therm`, OS version |
 | every host | versions, load average |
 
@@ -145,7 +145,24 @@ never synchronizes the device. Its baseline is read before the model loads. Each
 
 `python -m dlmeval.memory check --device <dev>` validates a host's counter. It allocates 1 GiB from torch, then 1 GiB
 from TVM. The counter, and the sampler's peak, must each move by 0.95–1.10 GiB. Runner argument `mem_sample_ms=0`
-turns the sampler off. Profiles (`dlmeval.profile.run`) run without it.
+turns the sampler off. Profiles (`dlmeval.profile.run`) run without it. The sweeps (`dlmeval.steps sweep`) pass the
+protocol's interval, because they measure peak memory.
+
+**Memory on orin: the nvmap page pool is off.**
+- The Tegra nvmap driver keeps freed GPU pages in a page pool (L4T R36: `enable_page_pools=Y`, about 1.9 GiB), and the
+  kernel counts them as used.
+- While the pool holds pages, it serves new allocations without moving `MemAvailable`. A 1 GiB allocation then moves
+  `meminfo_used` by about 0.01 GiB, and a peak above the baseline undercounts by up to the pool's size.
+- Runs that measure memory therefore run with the pool off. Changing it needs root:
+
+  ```bash
+  echo N | sudo tee /sys/module/nvmap/parameters/enable_page_pools   # before; Y restores it
+  ```
+
+- Every `meminfo_used` reading (`memory check`, `memory read`) and every environment record carries the pool's
+  parameters (`nvmap`), so a run says which state it measured in.
+
+This is a deviation from protocol 1.0, which names the counter but not the pool. The counter is unchanged.
 
 **Instrumented runs** split each request into **prefill and decode**. Runner argument `instrumented=1` times every
 forward that the port's profile spec classifies as `prefill`, with a device sync before and after it
