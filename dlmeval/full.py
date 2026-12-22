@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import argparse
 import functools
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (JetPack 6)
+    import tomli as tomllib
 
 from dlmeval import configs, paths, presets, steps
 from dlmeval.report import runs as R

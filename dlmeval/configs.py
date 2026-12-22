@@ -14,7 +14,10 @@ import dataclasses
 import functools
 import json
 import shlex
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (JetPack 6)
+    import tomli as tomllib
 
 from dlmeval import paths, presets
 

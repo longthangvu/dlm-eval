@@ -6,7 +6,7 @@
   code. On a Jetson (JetPack 6), torch comes from the Jetson index named in `env/requirements-cuda.txt`.
 - **Metal:** an Apple-silicon Mac, with Xcode's real Metal toolchain. Xcode 26 ships a stub `metal`:
   `xcrun metal --version` must succeed, and if it does not, run `xcodebuild -downloadComponent MetalToolchain`.
-- CMake, Ninja and Python 3.11 or later. The models' weights come from the Hugging Face Hub at pinned revisions
+- CMake, Ninja and Python 3.10 or later (3.10 needs `tomli`, listed in `env/requirements.txt`; JetPack 6 ships 3.10). The models' weights come from the Hugging Face Hub at pinned revisions
   (`dlmeval/models/*/config.py`), about 13 GB for the three.
 
 ## Install

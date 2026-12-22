@@ -115,9 +115,16 @@ def load_params(d: Path, dtype: str, dev, dtypes: list[str] | None = None) -> li
     """`dtypes`: per-param dtypes (artifact.json `param_dtypes`, written when they differ from the
     model dtype, e.g. after dlmeval.build.lift); default `dtype` for every param."""
     path = Path(d) / PARAMS
+    # The weights end up on the device; any cached page of the file is a second copy. On orin's 16 GB of unified
+    # memory a 7 GB params.npz cached whole while its arrays go to the device made the next allocation fail
+    # (cudaErrorMemoryAllocation; Nemotron B4 loaded right after B2). So the file's pages are dropped before the load
+    # and after every array, and at most one array's pages are ever cached.
+    drop_page_cache(path)
+    params = []
     with np.load(path) as arrays:
-        params = [make_param(arrays[f"arr_{i}"], dtypes[i] if dtypes else dtype, dev) for i in range(len(arrays.files))]
-    drop_page_cache(path)  # the weights now live on the device; the cached file is a second copy
+        for i in range(len(arrays.files)):
+            params.append(make_param(arrays[f"arr_{i}"], dtypes[i] if dtypes else dtype, dev))
+            drop_page_cache(path)
     return params
 
 

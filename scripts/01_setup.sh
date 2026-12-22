@@ -82,6 +82,13 @@ for line in open(sys.argv[1]):
     if not line or line.startswith("-") or not m:
         continue
     name, op, want = m.groups()
+    if ";" in line:  # an environment marker, e.g. python_version < "3.11"
+        try:
+            from packaging.markers import Marker
+            if not Marker(line.split(";", 1)[1]).evaluate():
+                continue
+        except ImportError:
+            pass
     try:
         have = metadata.version(name)
     except metadata.PackageNotFoundError:

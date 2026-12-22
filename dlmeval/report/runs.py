@@ -16,7 +16,10 @@ from __future__ import annotations
 import functools
 import json
 import re
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 (JetPack 6)
+    import tomli as tomllib
 from pathlib import Path
 
 from dlmeval import configs, paths

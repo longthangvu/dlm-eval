@@ -188,6 +188,7 @@ def test_remaining_refuses_an_unknown_cell():
 
 
 def test_remaining_main_writes_once(tmp_path):
+    pytest.importorskip("matplotlib")
     lp = tmp_path / "l.json"
     lp.write_text(json.dumps(_ledger()))
     out = tmp_path / "rem"
