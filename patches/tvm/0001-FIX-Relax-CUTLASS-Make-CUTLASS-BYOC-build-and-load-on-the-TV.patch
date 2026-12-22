@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: longthangvu <vuthanglonghd@gmail.com>
+From: dlm-tvm-eval <dlm-tvm-eval@users.noreply.invalid>
 Date: Sun, 8 Nov 2026 16:11:34 -0500
 Subject: [PATCH] [FIX][Relax][CUTLASS] Make CUTLASS BYOC build and load on the
  TVM FFI

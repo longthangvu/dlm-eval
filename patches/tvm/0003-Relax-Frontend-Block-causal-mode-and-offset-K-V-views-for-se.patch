@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: longthangvu <vuthanglonghd@gmail.com>
+From: dlm-tvm-eval <dlm-tvm-eval@users.noreply.invalid>
 Date: Fri, 27 Nov 2026 18:25:39 -0500
 Subject: [PATCH] [Relax][Frontend] Block-causal mode and offset K/V views for
  sequence prefill

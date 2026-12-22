@@ -12,6 +12,8 @@
 # - Commits that only move the 3rdparty/tvm-tirx gitlink are dropped: the tvm-tirx patches replace
 #   them.
 # - A "[WIP]" subject prefix is removed.
+# - The author line is replaced by PATCH_AUTHOR (default: a neutral project identity, so the published
+#   patches carry no personal address). Commit dates and messages are kept.
 # - Output is deterministic (--zero-commit, --no-signature), so an unchanged branch gives
 #   byte-identical patches.
 #
@@ -24,6 +26,7 @@ pin() { sed -n "s/^$1=//p" "$root/patches/PIN"; }
 tvm_base=$(pin tvm_base) tvm_head=$(pin tvm_head)
 tirx_base=$(pin tirx_base) tirx_head=$(pin tirx_head)
 tirx="$src/3rdparty/tvm-tirx"
+author="${PATCH_AUTHOR:-dlm-tvm-eval <dlm-tvm-eval@users.noreply.invalid>}"
 for c in "$tvm_base" "$tvm_head"; do git -C "$src" cat-file -e "$c^{commit}"; done
 for c in "$tirx_base" "$tirx_head"; do git -C "$tirx" cat-file -e "$c^{commit}"; done
 
@@ -37,7 +40,7 @@ emit() {  # <repo> <out-dir> <commit...>
     subj=$(git -C "$repo" log -1 --format=%s "$c" | sed 's/^\[WIP\]//')
     name=$(printf '%04d-%s' "$n" "$(printf '%s' "$subj" | tr -c 'A-Za-z0-9._\n' '-' | tr -s '-' | sed 's/^-//; s/-$//' | cut -c1-60 | sed 's/-$//')")
     git -C "$repo" format-patch -1 "$c" --stdout --zero-commit --no-signature --no-numbered \
-      | sed '/^Subject: /s/\[PATCH\] \[WIP\]/[PATCH] /' > "$out/$name.patch"
+      | sed -e '/^Subject: /s/\[PATCH\] \[WIP\]/[PATCH] /' -e "1,/^\$/s/^From: .*/From: $author/" > "$out/$name.patch"
   done
   echo "$out: $n patches"
 }
