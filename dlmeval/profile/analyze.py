@@ -1,6 +1,6 @@
 """Per-step / per-block / per-request CSVs and stacked-bar shares from dlmeval.profile.run outputs.
 
-    python -m dlmeval.profile.analyze <config dir or matrix row dir> [...] --out results/profile/<host>/summary
+    python -m dlmeval.profile.analyze <config dir or matrix row dir> [...] --out <DLMEVAL_OUT>/profile/<preset>/summary
 
 A config dir is one `run --out` (holding untraced/, traced/, count/). For each it:
   1. parses the trace (nsys_parse or xctrace_parse) into forward windows;
@@ -258,7 +258,7 @@ def _trace_windows(cfg: pathlib.Path, reparse: bool = False) -> dict:
         from dlmeval.profile.nsys_parse import windows  # noqa: PLC0415
 
         return windows(str(t / "trace.sqlite"))
-    if (t / "windows.json").exists():  # parsed by nsys_parse --json (scripts/profile_matrix.sh)
+    if (t / "windows.json").exists():  # parsed once by nsys_parse / xctrace_parse --json
         return json.loads((t / "windows.json").read_text())
     if (t / "trace.sqlite").exists():
         from dlmeval.profile.nsys_parse import windows  # noqa: PLC0415

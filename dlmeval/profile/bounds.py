@@ -18,9 +18,8 @@ request's forwards, divides by the traced request wall, and reports the median o
   B3 attention over the cache    attention_ms + kv_copy_ms of every step (the dense attention under the
                                  block/bidirectional mask, and the slice/permute copies it needs).
   B4 forwards with no new token  commit_ms (SDAR, Nemotron, Fast-dLLM v2 commit forwards) + the wall of
-                                 steps that commit nothing (LLaDA refresh that unmasks nothing, ...).
-  B5 cache writes not appends    on the kinds that replace cache rows (Fast-dLLM v2 partial, LLaDA dual
-                                 step): kv_copy_ms + exposed_host_ms (the concat-path copies and the
+                                 steps that commit nothing.
+  B5 cache writes not appends    on the kinds that replace cache rows (Fast-dLLM v2 partial): kv_copy_ms + exposed_host_ms (the concat-path copies and the
                                  ungraphed launch gap). Also the step wall of those kinds vs the in-place
                                  kind of the same model.
 """
@@ -34,7 +33,7 @@ import json
 import statistics as st
 from pathlib import Path
 
-REPLACE_KINDS = {("fast_dllm_v2", "partial"), ("llada", "step")}  # writes="replace" kinds (LLaDA: dual mode only)
+REPLACE_KINDS = {("fast_dllm_v2", "partial")}  # writes="replace" kinds
 
 
 def f(x) -> float:
@@ -45,8 +44,6 @@ def f(x) -> float:
 
 
 def replace_kind(r) -> bool:
-    if r["model"] == "llada":
-        return r["kind"] == "step" and "dual" in (r.get("mode") or "")
     return (r["model"], r["kind"]) in REPLACE_KINDS
 
 

@@ -1,7 +1,9 @@
 """Profiling driver: N task prompts through a model port, untraced, traced or counted.
 
-    python -m dlmeval.profile.run llada --backend hf --arg mode=dual --task gsm8k --n 10 \
-        --max-new-tokens 256 --kind untraced|traced|count --out results/profile/ws/llada_dual/hf_gsm8k_256
+    python -m dlmeval.profile.run sdar --backend bare --artifact-dir <artifact> --arg guesses=0 --task gsm8k \
+        --n 10 --max-new-tokens 256 --kind untraced|traced|count --out <DLMEVAL_OUT>/profile/<preset>/<config>/bare_gsm8k_256
+
+Backends: hf (the HF-eager reference) and bare (the same loop with the model call on a bare-TVM artifact).
 
 Kinds (each its own process, its own subdirectory of --out):
   untraced  ground truth: per-request wall time (dlmeval.run.runner), and a host timestamp at every
@@ -157,7 +159,7 @@ def inner(args) -> None:
         #. It counts forwards, masks and commits without the sync counter.
         counter = None if compiled else SyncCounter()
         extra = {}
-        if args.backend in ("tvm", "bare") and _is_metal(args.device):
+        if args.backend == "bare" and _is_metal(args.device):
             from dlmeval.profile.metal_counters import MetalCounter  # noqa: PLC0415
 
             mc = MetalCounter(int(args.device.partition(":")[2] or 0))
@@ -168,12 +170,7 @@ def inner(args) -> None:
     if args.kind == "untraced" and ranges.backend() == "off":  # no instrumentation at all
         uninstall = lambda: None  # noqa: E731
     elif args.kind == "untraced":  # forward-entry stamps only: no sub-ranges, no recorder
-        uninstall = (prof.install_tvm(runner, None) if args.backend == "tvm"
-                     else hooks.install(runner.model, prof.spec(runner), None, skip=("attn", "attn_core", "lm_head")))
-    elif args.backend == "tvm":
-        if recorder:
-            recorder.spec = prof.spec(runner)
-        uninstall = prof.install_tvm(runner, recorder)
+        uninstall = hooks.install(runner.model, prof.spec(runner), None, skip=("attn", "attn_core", "lm_head"))
     else:
         sp = prof.spec(runner)
         if recorder:
@@ -346,7 +343,7 @@ def traced(args, argv) -> None:
             os.remove(str(rep) + ".nsys-rep")
     elif not args.trace_split or args.trace_split >= args.n:
         _xctrace(child, env, out, args.keep_report)
-        (out / "export.done").write_text("ok\n")  # profile_matrix.sh: the traced run is complete
+        (out / "export.done").write_text("ok\n")  # the traced run is complete (a resuming script skips it)
     else:
         _xctrace_split(args, child, env, out)
 
@@ -375,7 +372,7 @@ def _xctrace(child: list[str], env: dict, out: pathlib.Path, keep_report: bool) 
         export(trace, out)
     except subprocess.CalledProcessError:
         # a failed recording leaves a multi-GB bundle and the child's profile_requests.jsonl; drop both,
-        # so profile_matrix.sh's resume does not take the run for done
+        # so a resuming script does not take the run for done
         shutil.rmtree(trace, ignore_errors=True)
         (out / "profile_requests.jsonl").unlink(missing_ok=True)
         raise
@@ -471,7 +468,7 @@ def main(argv=None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("model")
-    p.add_argument("--backend", choices=["hf", "tvm", "bare"], default="hf")
+    p.add_argument("--backend", choices=["hf", "bare"], default="hf")
     p.add_argument("--artifact-dir")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--arg", action="append", default=[], metavar="K=V", help="runner argument (repeatable)")

@@ -4,14 +4,14 @@ reference kernels.
     python -m dlmeval.report.remaining <ledger summary json>... [--reference <model>/<preset>/<config>=<kinds json>]... \\
         --out <new dir>
 
-Input, one ledger summary per (model, preset, config), written by the profiling ledger (Phase 5; docs/06_analysis.md):
+Input, one ledger summary per (model, preset, config), written by dlmeval.profile.summary (docs/06_analysis.md):
 
-    {"model", "preset", "config", "run": <run path>, "requests": n, "wall_ms": <summed untraced request wall>,
+    {"model", "preset", "config", "run": <analyze dir>, "requests": n, "wall_ms": <summed untraced request wall>,
      "bare_config": {hidden_size, num_layers, num_heads, num_kv_heads, head_dim, intermediate_size, vocab_size},
-     "dtype_bytes": 2, "peak_gib": <peak device memory>,
+     "dtype_bytes": 2, "peak_gib": <peak device memory>, "peak_source": <memory key>,
      "cells_ms": {role: {ledger cell: ms}}            # summed over requests (dlmeval.profile.ledger CELLS; role
                                                        # step | commit | refresh | prefill; "setup" under "request")
-     "forwards": [{"kind", "role", "rows", "past", "count"}]}   # past: mean past of those forwards
+     "forwards": [{"kind", "role", "rows", "past", "count"}]}   # one entry per distinct (kind, role, rows, past)
 
 Categories (a ledger cell lands in exactly one; prefill windows go to "prefill" whole):
 

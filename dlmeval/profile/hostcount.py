@@ -1,7 +1,7 @@
 """Count the host work of a port's decoding loop per model call. CUDA only.
 
     python -m dlmeval.profile.hostcount sdar --artifact artifacts/<dir> --arg reuse_inputs=True \
-        --arg merge_commit=True --arg guesses=2 --out results/multistep_host/ws_sdar_g2.json
+        --arg merge_commit=True --arg guesses=2 --out <DLMEVAL_OUT>/hostcount/<preset>/sdar_g2.json
 
 One warm-up request, then `--n` GSM8K requests (the prompts of dlmeval.profile.run) under torch.profiler
 (CPU and CUDA). Every event is put in one region, by time on the calling thread:
@@ -27,7 +27,6 @@ import bisect
 import functools
 import json
 import pathlib
-import subprocess
 import time
 
 from dlmeval.profile import run as prun
@@ -168,8 +167,7 @@ def main(argv=None) -> None:
            "cuda_counts": "ok" if cuda_ok else "unavailable",
            "logical_forwards": logical, "wall_ms": round(sum(q["wall_ms"] for q in reqs), 2),
            "total": tot, "per_call": per_call, "requests": reqs,
-           "tvm_commit": subprocess.run(["git", "-C", str(prun.ROOT / "tvm"), "rev-parse", "--short=12", "HEAD"],
-                                        capture_output=True, text=True).stdout.strip() or None}
+           "tvm_commit": prun._tvm_commit()}
     path = pathlib.Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))

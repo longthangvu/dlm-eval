@@ -42,7 +42,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/models/fast_dllm_v2/bare.py` | `dlm/models/fast_dllm_v2/bare.py` | copied |
 | `dlmeval/models/fast_dllm_v2/config.py` | `dlm/models/fast_dllm_v2/config.py` | pruned |
 | `dlmeval/models/fast_dllm_v2/multistep.py` | `dlm/models/fast_dllm_v2/multistep.py` | copied |
-| `dlmeval/models/fast_dllm_v2/profile.py` | `dlm/models/fast_dllm_v2/profile.py` | copied |
+| `dlmeval/models/fast_dllm_v2/profile.py` | `dlm/models/fast_dllm_v2/profile.py` | pruned: no `install_tvm` (the Relax-VM runner is not shipped) |
 | `dlmeval/models/fast_dllm_v2/replay.py` | `dlm/models/fast_dllm_v2/replay.py` | pruned: no export hooks |
 | `dlmeval/models/fast_dllm_v2/runners.py` | `dlm/models/fast_dllm_v2/runners.py` | pruned: HF runner only |
 | `dlmeval/models/nemotron_diffusion/__init__.py` | `dlm/models/nemotron_diffusion/__init__.py` | copied |
@@ -62,12 +62,12 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/models/sdar/runners.py` | `dlm/models/sdar/runners.py` | copied |
 | `dlmeval/mps.py` | `harness/mps.py` | copied |
 | `dlmeval/port.py` | `harness/port.py` | pruned: the fields the evaluation uses |
-| `dlmeval/profile/analyze.py` | `harness/profile/analyze.py` | copied |
-| `dlmeval/profile/bounds.py` | `harness/profile/bounds.py` | copied |
+| `dlmeval/profile/analyze.py` | `harness/profile/analyze.py` | copied (`_prefill` still reads the `tvm` backend that historical profiles record) |
+| `dlmeval/profile/bounds.py` | `harness/profile/bounds.py` | pruned: no LLaDA replace kind |
 | `dlmeval/profile/counter.py` | `harness/profile/counter.py` | copied |
 | `dlmeval/profile/gpu_total.py` | `harness/profile/gpu_total.py` | copied |
 | `dlmeval/profile/hooks.py` | `harness/profile/hooks.py` | past_len moved to dlmeval/cache.py |
-| `dlmeval/profile/hostcount.py` | `harness/multistep/hostcount.py` | copied |
+| `dlmeval/profile/hostcount.py` | `harness/multistep/hostcount.py` | `tvm_commit` from `dlmeval.presets.provenance()` |
 | `dlmeval/profile/kernel_classes.py` | `harness/profile/kernel_classes.py` | copied |
 | `dlmeval/profile/ledger.py` | `harness/profile/ledger.py` | copied |
 | `dlmeval/profile/lm_scale.py` | `harness/profile/lm_scale.py` | copied |
@@ -76,7 +76,7 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/profile/peaks.py` | `harness/profile/peaks.py` | copied |
 | `dlmeval/profile/ranges.py` | `harness/profile/ranges.py` | copied |
 | `dlmeval/profile/roofline.py` | `harness/profile/roofline.py` | copied |
-| `dlmeval/profile/run.py` | `harness/profile/run.py` | copied |
+| `dlmeval/profile/run.py` | `harness/profile/run.py` | pruned: backends `hf` and `bare` only (no Relax-VM `tvm`) |
 | `dlmeval/profile/xctrace_parse.py` | `harness/profile/xctrace_parse.py` | copied |
 | `dlmeval/report/accuracy.py` | `harness/eval/report_accuracy.py` | `task_dir` also finds new run ids |
 | `dlmeval/report/gate.py` | `harness/eval/gate.py` | copied |
@@ -133,5 +133,8 @@ host notes were dropped, and comments naming workspace paths were repointed to t
 | `dlmeval/report/{saturation,config_cost,ablation,remaining,runs,prov}.py`, `dlmeval/stages.py` | new | the Phase 4 reports, the run resolver, report provenance and stage timings |
 | `configs/hardware.toml` | values from `results/report/20261207_ledger/peaks_*.json`, `results/report/20261220_principles/peaks_check.json` and the selector profiles' `datasheet` | documented and calibrated peaks, each with its source |
 | `tests/test_reports.py` | new | |
+| `dlmeval/profile/summary.py` | new | ledger summaries, the input of `dlmeval.report.remaining` |
+| `tests/test_ledger_summary.py` | new | parser interface on historical traces; the ledger summary |
+| `docs/06_analysis.md` | new | the profiling ledger: parser interface, cells, cell -> category table |
 | `dlmeval/paper/motivation.py`, `dlmeval/paper/hardware.py`, `dlmeval/paper/snapshot.py` | `paper/gen/{motivation,hardware,snapshot}.py` | `--paper-dir` (required; the workspace runs them with `../paper`); snapshot records sources via dlmeval.paths |
 | `dlmeval/paper/principles/{lib,analyze,figures,peaks_check}.py` | `results/report/20261220_principles/*.py` | inputs from DLMEVAL_HISTORY and data/selector; `--out` |

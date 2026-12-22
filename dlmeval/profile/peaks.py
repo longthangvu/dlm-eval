@@ -1,8 +1,8 @@
 """A host's measured peaks, for the ledger's roofline floors.
 
     python -m dlmeval.profile.peaks --device cuda:0 --dtype bf16 --models fast_dllm_v2 sdar nemotron_diffusion \
-        --out results/report/peaks_<host>.json
-    python -m dlmeval.profile.peaks --refit results/report/peaks_<host>.json   # fit_bw only, no GPU
+        --out <DLMEVAL_OUT>/peaks/peaks_<preset>.json
+    python -m dlmeval.profile.peaks --refit <DLMEVAL_OUT>/peaks/peaks_<preset>.json   # fit_bw only, no GPU
 
 Writes {"host", "device", "device_name", "dtype", "bw_GBps", "gemm_TFLOPs", "lm_head": {model: {rows: ms}}}:
   bw_GBps      achievable DRAM bandwidth: the faster of a read-only stream (a bf16 sum over 1 GiB) and a
