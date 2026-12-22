@@ -18,6 +18,7 @@ earlier output.
 | `selector` | `dlmeval.select.evaluate` | each selection mode against the measured grid: oracle, regret, gain over c0 |
 | `config_cost` | `dlmeval.report.config_cost` | what configuring costs: the workflow's stages against exhaustive end-to-end tuning |
 | `instrumentation` | `dlmeval.report.instrumentation` | given run directories, not part of `--all`: an uninstrumented run against sampler-on and instrumented runs of the same requests (output identity, latency overhead), and each run's prefill / decode split and peak memory |
+| `completion` | `dlmeval.report.completion` | given the selector evaluation, not part of `--all`: every cell the final evaluation needs, and its status (`docs/07_full_runs.md`) |
 | `replay`, `saturation` | `dlmeval.select.replay`, `dlmeval.report.saturation` | E2.1: what wider guessing would buy, replayed offline on the HF loops, against the measured grid |
 | `ablation` | `dlmeval.report.ablation` | E3.1–E3.5: each mechanism's paired net gain over its reference |
 | `ledger_<preset>_<model>`, `remaining` | `dlmeval.profile.analyze`, `.summary`, `dlmeval.report.remaining` | where a request's time goes, and what remains above the reference kernels (this page, below) |

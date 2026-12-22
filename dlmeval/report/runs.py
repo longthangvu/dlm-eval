@@ -1,7 +1,8 @@
 """Where a configuration's runs are, for the reports: new runs first, historical runs as the fallback.
 
 A configuration (model, preset, name as in configs/<model>.toml) has, per task, at most one run:
-  - new:        <DLMEVAL_OUT>/<model>/<preset>/<name>/<run id>/ (the completed one covering the most documents), or
+  - new:        <DLMEVAL_OUT>/<model>/<preset>/<name>/<run id>/ (the completed one covering the most documents; for
+                another preset on the workspace, its pulled copy: dlmeval.paths.out_for), or
   - historical: under <DLMEVAL_HISTORY>/{<model>/ws | <host>/<model>/<host>, on a device <model>/<host>}/:
       - the directory configs/history.toml names: B0, B1, B2 (paper_hf, paper_tc_*, paper_tir[_cg]), and
         per model where a run sits elsewhere;
@@ -81,7 +82,7 @@ def task_runs(model: str, preset: str, name: str, tasks=TASKS, extra: dict | Non
     short new run, a smoke or equivalence check, never hides a 50-document or full-set historical one)."""
     out: dict[str, Path] = {}
     roots = [r for r in historical_roots(model, preset, name, extra) if r.is_dir()]
-    new = paths.out() / model / preset / name
+    new = paths.out_for(preset) / model / preset / name
     for root in roots + ([new] if new.is_dir() else []):
         for t in tasks:
             if (r := task_dir(root, t)) is not None and (t not in out or documents(r) >= documents(out[t])):

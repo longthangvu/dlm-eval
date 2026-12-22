@@ -96,7 +96,7 @@ def suite_state(model: str, preset: str, config: str, task: str, n, extra_args: 
     request set and repeat; the artifact and code identity are checked by the suite when it runs)."""
     cfg = configs.resolve(model, preset, config)
     args = ",".join(x for x in (cfg.args, extra_args) if x)
-    d = paths.out() / model / preset / config
+    d = paths.out_for(preset) / model / preset / config
     best = "new"
     for run in sorted(d.glob(f"{model}.{preset}.{config}.{task}_{'full' if n is None else n}.*"), reverse=True):
         mf = run / "manifest.json"
@@ -122,7 +122,7 @@ def suite(model: str, preset: str, config: str, tasks, n=None, args: str = "", r
             (f" repeat={repeat}" if repeat else "")
         done = state.startswith("done")
         out.append(Step("suite", label, [] if done else [*_copy_cmd(config), cmd],
-                        paths.out() / model / preset / config, done, cwd=src, note=state))
+                        paths.out_for(preset) / model / preset / config, done, cwd=src, note=state))
     return out
 
 
@@ -147,7 +147,7 @@ def profile(model: str, preset: str, config: str, n: int = 10, tokens: int = 256
             context: int = 0, args: str = "", as_: str | None = None) -> Step:
     flags, backend = _bare_or_hf(model, preset, config, args)
     leaf = f"{backend}_{task}_" + (f"ctx{context}" if context else str(tokens))
-    out = paths.out() / "profile" / preset / model / (as_ or config) / leaf
+    out = paths.out_for(preset) / "profile" / preset / model / (as_ or config) / leaf
     cmds = []
     for kind in ("untraced", "traced", "count"):
         if not _kind_done(out, kind):
@@ -169,7 +169,7 @@ def sweep(model: str, preset: str, config: str, axis: str, value: int, n: int = 
         leaf, extra = f"gen{value}", ["--max-new-tokens", str(value)]
     else:
         raise SystemExit(f"sweep axis {axis!r}: context or budget")
-    out = paths.out() / "sweep" / preset / model / config / leaf
+    out = paths.out_for(preset) / "sweep" / preset / model / config / leaf
     done = _kind_done(out, "untraced")
     cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, "--task", "gsm8k", "--n", str(n), *extra,
            "--kind", "untraced", "--out", str(out)]
@@ -179,7 +179,7 @@ def sweep(model: str, preset: str, config: str, axis: str, value: int, n: int = 
 
 def cold(model: str, preset: str) -> Step:
     """B1's cold compile: a new directory (and so an empty Inductor cache) every time it runs."""
-    root = paths.out() / "cold" / preset / model
+    root = paths.out_for(preset) / "cold" / preset / model
     prior = sorted(p for p in root.glob("*") if _kind_done(p, "untraced")) if root.is_dir() else []
     out = root / time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     cache = out / "inductor"
@@ -195,7 +195,7 @@ def cold(model: str, preset: str) -> Step:
 # ---- host work, loop logs, microbenchmarks -----------------------------------------------------------------------
 
 def hostcount(model: str, preset: str, round_: str = "current") -> Step:
-    d = paths.out() / "hostcount" / preset / model
+    d = paths.out_for(preset) / "hostcount" / preset / model
     outs = [d / f"B4@{round_}.json", d / f"B4_base@{round_}.json"]
     done = all(p.is_file() for p in outs)
     partial = [p for p in outs if p.is_file()]
@@ -216,7 +216,7 @@ def log(model: str, preset: str, task: str, n: int = 50, tokens: int = 2048) -> 
 
 def kind_bench(model: str, preset: str, build: str, past: str = "256,1024,2048,4096") -> Step:
     b = configs.builds(model, preset)[build]
-    out = paths.out() / "kinds" / preset / f"{model}_{build}.json"
+    out = paths.out_for(preset) / "kinds" / preset / f"{model}_{build}.json"
     done = out.is_file()
     cmd = [PY, "-m", "dlmeval.select.kind_bench", model, str(paths.artifact(b.artifact)), "--past", past,
            "--device", presets.get(preset)["device"], "--out", str(out)]
@@ -225,7 +225,7 @@ def kind_bench(model: str, preset: str, build: str, past: str = "256,1024,2048,4
 
 
 def microbench(preset: str, models: list[str]) -> Step:
-    out = paths.out() / "bench" / preset
+    out = paths.out_for(preset) / "bench" / preset
     done = (out / f"shapeinv_{preset}.json").is_file()
     cmd = [PY, "-m", "dlmeval.bench.shape_invariance", "--host", preset, "--models", ",".join(models), "--out", str(out)]
     return Step("microbench", f"shape_invariance {','.join(models)}",
@@ -246,7 +246,7 @@ def build(model: str, preset: str, key: str, retime: bool = False) -> Step:
         cmd = _stage("build", preset, model, b.export_cmd(model))
         return Step("build", f"build {model} {key} ({b.artifact})", [] if present else [cmd], art, present,
                     note="present" if present else ("missing: historical, export reproduces it" if b.historical else "new"))
-    rec = paths.out() / "exports" / preset / f"{model}_{key}.json"
+    rec = paths.out_for(preset) / "exports" / preset / f"{model}_{key}.json"
     tmp = f"{b.artifact}.retime"
     cmd = _stage("build", preset, model, [PY, "-m", "dlmeval.build.export", model, "--name", tmp, *b.export])
 

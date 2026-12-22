@@ -11,7 +11,7 @@ scripts/07_full.sh ws --item 4 --item 4k   # only these items
 
 Every step writes under `DLMEVAL_OUT` and skips what is finished, so you resume by rerunning the same command
 (`dlmeval/steps.py`). Two kinds of item never run by default:
-- an item with `needs` waits for a later piece of the evaluation (the instrumented runs need the instrumentation);
+- an item with `needs` waits for a later piece of the evaluation;
 - an item with `when` depends on a decision made elsewhere and runs only when you name it with `--item`.
 
 Profiles that would run the same executable twice run once. On m4, c0 and B4 of Nemotron are the same build with
@@ -29,8 +29,11 @@ documents (suite) or of requests after the warm-up (profile, sweep). Ablation ru
 | 6a | all | E3.5 / E3.3 builds: `b2_dense` and the chain builds |
 | 4 | all | ledger profiles of B4, c0 and B2, n = 10, Nemotron first (remaining cost, `docs/06_analysis.md`) |
 | 4k | all | the reference-kernel latency of those rows: `kind_bench` on their builds |
-| 1 | all | B0–B4 instrumented, the first 25 documents of all 7 tasks: the prefill split and peak memory (*needs the instrumentation*) |
+| 0 | all | runner equivalence: B0 (HF) and B1 (`torch.compile`) on gsm8k ids 0–9 against the published runs. Published B0/B1 cells count only once this gate passes on the host |
+| 1 | all | B0–B4 instrumented (`<config>@instr`, `instrumented=1`), the first 25 documents of all 7 tasks: the prefill split and peak memory |
 | 2 | m4 | B3 Nemotron (d = 3) on the held-out tasks |
+| 2p | all | c0, B3 and B4 on HumanEval+ ids 0–49: the grid runs that hold their other tasks never ran HumanEval+ |
+| 2c | ws | SDAR c0 on ids 0–49 of the other 6 tasks, on the shipped fold build. The published ws c0 runs used a no-fold build that is not shipped |
 | 3 | ws | B4 full-set quality, 7 tasks |
 | 3b | ws | B0, B1, B2 full sets again where a published run fails the reuse rule (*when*) |
 | 5 | ws, orin | E3.1: Nemotron with 4 GEMM implementations × d = 0, 1, 2, in one session |
@@ -48,7 +51,31 @@ documents (suite) or of requests after the warm-up (profile, sweep). Ablation ru
 | 10g | all | generation-budget sweep on B2 and B4: 128–2048 new tokens, n = 5, with peak memory |
 | 11 | all | B1's cold compile at 2048 tokens with an empty Inductor cache |
 | 12 | m4 | timed exports (wall, peak RSS, library size) of every m4 build |
-| 13 | all | repeats of B4 and the cell it was compared with, in a later session, where B4 won by under 5% (*when*) |
+| 13 | all | repeats of B4 and the cell it was compared with, in a later session, where B4 won by under 5% (*when*; the completion matrix names the cells) |
+
+## The completion matrix
+
+`python -m dlmeval.report.completion --eval <selector eval.json> --out <new dir>` lists every cell the final
+evaluation needs. Those are:
+- the headline B0–B4 and c0 runs on each preset;
+- the full-set quality runs;
+- every step of the list above;
+- the specialized baselines.
+
+Each cell gets one status:
+
+| status | meaning |
+|---|---|
+| `complete` | a new run covers it |
+| `historical-compatible` | a published run passes the protocol's reuse rule; its path and sha256 are kept |
+| `scheduled` | an item above produces it, with the reason the published run does not count |
+| `infeasible` | the configuration does not exist for the preset, with the reason |
+| `pending-research` | a specialized baseline, until its research names the engines |
+| `unassigned` | none of the above |
+
+The matrix exits 1 while any cell is unassigned. Run it before the final runs start, and again after they finish:
+then every cell must be complete, historical-compatible, failed or infeasible. It also names the repeat cells for
+item 13, from the selector evaluation's measured margins.
 
 ## Disk on ws
 
@@ -67,4 +94,5 @@ scripts/03_build.sh fast_dllm_v2 b2_dense chain_fix1 chain_fix2 --remove   # the
 Each machine runs its own preset's items and writes into its own `DLMEVAL_OUT`. The reports read every preset's
 results from one place. Copy each machine's `DLMEVAL_OUT` tree (`profile/<preset>/…`, `<model>/<preset>/…`,
 `sweep/<preset>/…` and so on) to the machine that runs `scripts/06_report.sh`. The paths contain the preset, so the
-trees merge without collisions.
+trees merge without collisions. Alternatively, keep each machine's tree at `<DLMEVAL_HISTORY>/<preset>/dlmeval/`: the
+run resolver, the planner and the completion matrix read another preset's results there (`dlmeval.paths.out_for`).

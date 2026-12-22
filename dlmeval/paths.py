@@ -48,6 +48,17 @@ def history() -> Path | None:
     return _env("DLMEVAL_HISTORY", None)
 
 
+def out_for(preset: str) -> Path:
+    """Where `preset`'s new results are: DLMEVAL_OUT on its own machine. Elsewhere, its pulled copy
+    <DLMEVAL_HISTORY>/<preset>/dlmeval when that exists (the workspace keeps the devices' outputs there), else
+    DLMEVAL_OUT."""
+    here = os.environ.get("DLMEVAL_PRESET") or os.environ.get("DLM_HOST_PRESET")
+    h = history()
+    if preset != here and h is not None and (h / preset / "dlmeval").is_dir():
+        return h / preset / "dlmeval"
+    return out()
+
+
 def artifact(path: str | Path) -> Path:
     """An artifact directory: absolute, relative to the working directory if it exists there, or a
     name (optionally "artifacts/<name>") under DLMEVAL_ARTIFACTS."""
