@@ -310,6 +310,21 @@ def test_traced_child_gets_absolute_paths():
     assert pathlib.Path(out[2]).is_absolute() and out[3].startswith("--artifact-dir=/") and out[4:] == ["--n", "2"]
 
 
+def test_nsys_traced_marks_export_done(tmp_path, monkeypatch):
+    """The CUDA traced kind writes export.done, which steps._kind_done reads (else it is retraced every run)."""
+    from types import SimpleNamespace
+
+    from dlmeval import steps
+    from dlmeval.profile import run
+
+    calls = []
+    monkeypatch.setattr(run.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1]))
+    monkeypatch.setattr(run.os, "remove", lambda p: None)
+    args = SimpleNamespace(out=str(tmp_path), device="cuda:0", keep_report=False, n=2, trace_split=0)
+    run.traced(args, ["m", "--out", str(tmp_path)])
+    assert calls == ["profile", "export"] and steps._kind_done(tmp_path, "traced")
+
+
 def test_hooks_skip_leaves_out_named_subranges():
     m = Tiny()
     ranges.set_backend("log")

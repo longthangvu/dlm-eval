@@ -342,6 +342,7 @@ def traced(args, argv) -> None:
                         str(rep) + ".nsys-rep"], check=True, cwd=ROOT)
         if not args.keep_report:
             os.remove(str(rep) + ".nsys-rep")
+        (out / "export.done").write_text("ok\n")  # the traced run is complete (a resuming script skips it)
     elif not args.trace_split or args.trace_split >= args.n:
         _xctrace(child, env, out, args.keep_report)
         (out / "export.done").write_text("ok\n")  # the traced run is complete (a resuming script skips it)
