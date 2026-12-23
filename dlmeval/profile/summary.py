@@ -24,7 +24,8 @@ Writes <out>/<model>.<preset>.<config>.json and provenance.json. Each summary:
                                  8 requests; 0 = not sampled, skipped), else peak_reserved_gib (torch, CUDA)
     cells_ms                     {role: {cell: ms}} over all ledger groups (floor and headroom together), roles
                                  step | commit | refresh | prefill, plus {"request": {"setup": ms}}
-    forwards                     [{kind, role, rows, past, count}], one entry per distinct (kind, role, rows, past)
+    forwards                     [{kind, role, rows, past, segments, count}], one entry per distinct (kind, role, rows,
+                                 past, segments); segments = 1 + the guesses the forward carried
 
 Cells map to the report's categories in docs/06_analysis.md (dlmeval.report.remaining.CATEGORY).
 """
@@ -89,7 +90,8 @@ def summarize(analyze_dir: Path, preset: str, context: int = 0, root: Path | Non
         fwd: dict = {}
         for r in by_cell[(model, name)]:
             cms[r["role"]][r["cell"]] += float(r["ms"])
-            fwd[(r["config"], r["request_id"], r["i"])] = (r["kind"], r["role"], int(r["rows"]), int(r["past"]))
+            fwd[(r["config"], r["request_id"], r["i"])] = (r["kind"], r["role"], int(r["rows"]), int(r["past"]),
+                                                           int(r.get("segments") or 1))
         cms["request"]["setup"] = sum(float(r["setup_ms"]) for r in rq)
         counts = collections.Counter(fwd.values())
         peaks, dtypes = [], set()
@@ -117,8 +119,8 @@ def summarize(analyze_dir: Path, preset: str, context: int = 0, root: Path | Non
             "bare_config": dims_cache[model], "dtype_bytes": widths.pop(),
             "peak_gib": pk[0], "peak_source": pk[1],
             "cells_ms": {role: dict(c) for role, c in cms.items()},
-            "forwards": [{"kind": k, "role": ro, "rows": rw, "past": pa, "count": n}
-                         for (k, ro, rw, pa), n in sorted(counts.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2], kv[0][3]))],
+            "forwards": [{"kind": k, "role": ro, "rows": rw, "past": pa, "segments": sg, "count": n}
+                         for (k, ro, rw, pa, sg), n in sorted(counts.items(), key=lambda kv: (kv[0][1], kv[0][0], *kv[0][2:]))],
         })
     return out
 

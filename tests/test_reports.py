@@ -180,6 +180,26 @@ def test_remaining_row(tmp_path):
     assert r["above_reference_not_attributed_ms"] == pytest.approx((100 - 20) / 2 - ref)
 
 
+def test_remaining_maps_ledger_forwards_to_bench_kinds():
+    """Ledger names (step, commit, merged, full, partial) map to the compiled kind by rows and carried guesses
+    (the kind_bench kinds of the ws selection builds)."""
+    sdar = {"block": {"rows": 4}, "fold": {"rows": 8}, "block_m1": {"rows": 8}, "block_m2": {"rows": 12}}
+    nemo = {"block": {"rows": 32}, "commit": {"rows": 32}, "block_m1": {"rows": 64}, "block_m2": {"rows": 96}}
+    fast = {"block": {"rows": 32}, "partial": {"rows": 8}, "partial_m1": {"rows": 16}, "partial_m3": {"rows": 32},
+            "block_m1": {"rows": 40}}
+
+    def bk(kinds, kind, rows, segments=1):
+        return remaining.bench_kind({"kind": kind, "rows": rows, "segments": segments}, kinds)
+
+    assert bk(sdar, "step", 4) == bk(sdar, "commit", 4) == "block"
+    assert bk(sdar, "merged", 8) == "fold" and bk(sdar, "step", 8, 2) == "block_m1"  # same rows, guesses differ
+    assert bk(nemo, "step", 32) == "block" and bk(nemo, "commit", 32) == "commit"  # Nemotron: commit is its own kind
+    assert bk(nemo, "step", 96, 3) == "block_m2" and bk(nemo, "step", 24, 3) is None
+    assert bk(fast, "full", 32) == bk(fast, "commit", 32) == "block" and bk(fast, "full", 32, 4) == "partial_m3"
+    assert bk(fast, "full", 16, 2) == "partial_m1" and bk(fast, "full", 40, 2) == "block_m1"
+    assert bk(fast, "partial", 8) == "partial"
+
+
 def test_remaining_refuses_an_unknown_cell():
     s = _ledger()
     s["cells_ms"]["step"]["mystery"] = 1.0

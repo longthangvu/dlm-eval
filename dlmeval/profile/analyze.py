@@ -172,12 +172,12 @@ def ledger_config(meta: dict, tw: dict, fwd_count: dict, un: dict, ctx: dict,
                   if peaks and dims else None)
             if fl and meta.get("compile"):
                 fl = move_compiled_floors(fl, gpu, moved)
-            wins.append((win, fl, i, kind))
-        rl = ledger.request((u["end"] - u["start"]) * 1e-6, [(w, f) for w, f, _, _ in wins])
-        for (win, _fl, i, kind), wl in zip(wins, rl.windows):
+            wins.append((win, fl, i, kind, int(c.get("segments") or 1)))
+        rl = ledger.request((u["end"] - u["start"]) * 1e-6, [(w, f) for w, f, *_ in wins])
+        for (win, _fl, i, kind, segs), wl in zip(wins, rl.windows):
             for e in wl.entries:
                 rows.append({**meta, "request_id": rid, "i": i, "kind": kind, "role": win.role, "rows": win.rows,
-                             "past": win.past, "cell": e.cell, "group": e.group, "ms": e.ms})
+                             "past": win.past, "segments": segs, "cell": e.cell, "group": e.group, "ms": e.ms})
             for cell in wl.below_floor:
                 chk["ledger_below_floor"][cell] = chk["ledger_below_floor"].get(cell, 0) + 1
         groups, cells = rl.by_group(), rl.by_cell()

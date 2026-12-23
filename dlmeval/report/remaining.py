@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 (JetPack 6)
@@ -113,22 +114,50 @@ def _interp(t: dict, x: float) -> float | None:
     return pts[-1][1]
 
 
+def _carried(name: str) -> int:
+    """Guesses a kind_bench kind carries: `block_m2` 2, `block` 0."""
+    m = re.search(r"_m(\d+)$", name)
+    return int(m.group(1)) if m else 0
+
+
+def bench_kind(f: dict, kinds: dict) -> str | None:
+    """The kind_bench kind a ledger forward ran. The ledger names forwards by the loop's role (SDAR step / commit /
+    merged, Nemotron step / commit, Fast-dLLM v2 full / partial / commit) and kind_bench by the compiled function
+    (block, block_m{c}, fold, commit, partial, partial_m{c}), so: the same name where kind_bench has it (at the same
+    row count), else the one kind with the forward's rows and carried guesses (segments - 1), a tie going to `block`
+    (the plain forward: a commit or a step without guesses). None: no such kind."""
+    rows, c = f.get("rows"), int(f.get("segments") or 1) - 1
+    k = kinds.get(f["kind"])
+    if k is not None and (k.get("rows") is None or k.get("rows") == rows):
+        return f["kind"]
+    cand = [n for n, v in kinds.items() if v.get("rows") == rows and _carried(n) == c]
+    if len(cand) > 1:
+        cand = [n for n in cand if n == "block"]
+    return cand[0] if len(cand) == 1 else None
+
+
 def reference(s: dict, kinds_json: Path) -> dict:
-    """Quantity 3: sum over decode forwards of count x C(kind, past), interpolated in past (clamped at the ends)."""
+    """Quantity 3: sum over decode forwards of count x C(kind, past), interpolated in past (clamped at the ends);
+    each forward costed as the kind_bench kind it ran (bench_kind)."""
     j = json.loads(kinds_json.read_text(encoding="utf-8"))
     kinds = j.get("forward") or j.get("kinds") or {}
-    tot, missing = 0.0, []
+    tot, missing, used = 0.0, [], {}
     for f in s["forwards"]:
         if f["role"] == "prefill":
             continue
-        k = kinds.get(f["kind"])
+        name = bench_kind(f, kinds)
+        k = kinds.get(name) if name else None
+        if name:
+            key = f"{f['kind']}/{f['rows']}/{int(f.get('segments') or 1)}"
+            used[key] = name
         v = k.get("ms_nograph") or k.get("ms") if k else None
         c = _interp(v.get("value", v), f["past"]) if isinstance(v, dict) else None
         if c is None:
-            missing.append(f["kind"])
+            missing.append(f"{f['kind']}/{f['rows']}/{int(f.get('segments') or 1)}")
             continue
         tot += f["count"] * c
     return {"reference_ms": tot if not missing else None, "missing_kinds": sorted(set(missing)),
+            "kinds_used": dict(sorted(used.items())), "graphs": j.get("graphs"),
             "source": paths.rel(kinds_json)}
 
 
