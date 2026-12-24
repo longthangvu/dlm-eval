@@ -135,3 +135,19 @@ def test_repeats_margin():
     reps = {r["compared"]: r for r in C.repeats(ev, ("ws",))}
     assert not reps["c0"]["repeat"] and reps["c0"]["margin"] == pytest.approx(0.5)
     assert reps["next-best"]["repeat"] and reps["next-best"]["cell_config"] == "grid_tw_d3_none"  # gate-failing cell skipped
+
+
+def test_exported_reads_successful_build_stages(tmp_path, monkeypatch):
+    """A build removed after use counts as exported when its stage record says rc 0."""
+    import json as _json
+
+    from dlmeval import paths as _paths
+    from dlmeval.report import completion as C
+
+    (tmp_path / "stages").mkdir()
+    recs = [{"stage": "build", "rc": 0, "cmd": ["python", "-m", "dlmeval.build.export", "m", "--name", "a_ok"]},
+            {"stage": "build", "rc": 1, "cmd": ["python", "-m", "dlmeval.build.export", "m", "--name", "a_failed"]},
+            {"stage": "suite", "rc": 0, "cmd": ["x", "--name", "not_a_build"]}]
+    (tmp_path / "stages" / "ws.jsonl").write_text("\n".join(_json.dumps(r) for r in recs) + "\nnot json\n")
+    monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
+    assert C.exported("ws") == {"a_ok"}

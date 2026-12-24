@@ -333,6 +333,23 @@ def _status(exp, m, p, config, t, need, metric, reuse: Reuse, sched: dict) -> di
                  historical=chk.get("run"))
 
 
+def exported(preset: str) -> set[str]:
+    """Artifacts whose export the preset's stage log records as successful (stage `build`, rc 0). A build removed after
+    the items that use it (disk) is still done: its step is pending again only for 07_full, which must export it anew
+    before a later item can run on it."""
+    f = paths.out_for(preset) / "stages" / f"{preset}.jsonl"
+    names = set()
+    for line in (f.read_text(encoding="utf-8").splitlines() if f.is_file() else []):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        cmd = r.get("cmd") or []
+        if r.get("stage") == "build" and r.get("rc") == 0 and "--name" in cmd[:-1]:
+            names.add(cmd[cmd.index("--name") + 1])
+    return names
+
+
 def item_cells(hosts) -> list[dict]:
     """Every step of configs/runs.toml (except the conditional items, which the matrix assigns itself)."""
     rows = []
@@ -342,10 +359,14 @@ def item_cells(hosts) -> list[dict]:
         for p in it["hosts"]:
             if p not in hosts:
                 continue
+            made = exported(p)
             for s in full.expand(it, p):
+                removed = not s.done and s.kind == "build" and s.out is not None and s.out.name in made
+                done = s.done or removed
                 rows.append({"experiment": f"[{it['id']}] {it['title']}", "model": None, "preset": p, "config": None,
-                             "point": s.label, "metric": it["kind"], "status": "complete" if s.done else "scheduled",
-                             "item": it["id"], **({"run": paths.rel(s.out)} if s.done and s.out else {}),
+                             "point": s.label, "metric": it["kind"], "status": "complete" if done else "scheduled",
+                             "item": it["id"], **({"run": paths.rel(s.out)} if done and s.out else {}),
+                             **({"detail": "exported (stage log), removed after use"} if removed else {}),
                              **({"needs": it["needs"]} if it.get("needs") else {})})
     return rows
 
