@@ -137,18 +137,21 @@ def artifact_costs(arts: set[str]) -> dict:
     return out
 
 
-def from_runs(root: Path, hosts) -> tuple[dict, list[Path]]:
-    recs = [r for r in run_records(root) if r["host"] in hosts]
+def from_runs(root: Path | None, hosts) -> tuple[dict, list[Path]]:
+    """Run records and stage logs per host: under `root`, or (None) under each host's own output
+    (paths.out_for: a device's pulled copy on ws)."""
+    where = {h: root if root is not None else paths.out_for(h) for h in hosts}
+    recs = [r for base in dict.fromkeys(where.values()) for r in run_records(base) if r["host"] in hosts]
     stages = {}
     for h in hosts:
-        p = root / "stages" / f"{h}.jsonl"
+        p = where[h] / "stages" / f"{h}.jsonl"
         if p.is_file():
             stages[h] = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
     if not recs and not stages:
         return {}, []
     arts = artifact_costs({r["build"]["artifact"] for r in recs if r["build"].get("artifact")})
     inputs = [r["dir"] / f for r in recs for f in ("manifest.json", "done.json")] + [a["path"] for a in arts.values()]
-    inputs += [root / "stages" / f"{h}.jsonl" for h in stages]
+    inputs += [where[h] / "stages" / f"{h}.jsonl" for h in stages]
     out = {}
     for h in hosts:
         rs = [r for r in recs if r["host"] == h]
@@ -246,7 +249,7 @@ def main(argv=None) -> int:
            "regret": [r for r in regret(ev["pairs"]) if r["host"] in a.hosts]}
     inputs = [a.eval]
     if not a.no_runs:
-        rep["runs"], more = from_runs(paths.out(), a.hosts)
+        rep["runs"], more = from_runs(None, a.hosts)
         inputs += more
     out = prov.new_dir(a.out)
     (out / "config_cost.json").write_text(json.dumps(rep, indent=1, default=str) + "\n", encoding="utf-8")

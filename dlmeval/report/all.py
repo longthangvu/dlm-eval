@@ -113,7 +113,7 @@ def saturation(plan: Plan) -> None:
 
 
 def peaks_file(preset: str) -> Path | None:
-    new = paths.out() / "peaks" / f"peaks_{preset}.json"
+    new = paths.out_for(preset) / "peaks" / f"peaks_{preset}.json"
     if new.is_file():
         return new
     rel = R.aliases().get("peaks", {}).get(preset)
@@ -126,7 +126,7 @@ def ledgers(plan: Plan, presets_: list[str]) -> list[Path]:
     out = []
     for p in presets_:
         for m in configs.MODELS:
-            root = paths.out() / "profile" / p / m
+            root = paths.out_for(p) / "profile" / p / m  # a device's pulled copy on ws (paths.out_for)
             dirs = sorted(d for d in root.glob("*/*") if (d / "untraced").is_dir() and (d / "count").is_dir()
                           and (d / "traced").is_dir()) if root.is_dir() else []
             if not dirs:
@@ -161,7 +161,7 @@ def remaining(plan: Plan, summaries: list[Path]) -> None:
                 f.write_text(json.dumps(row, indent=1) + "\n")
             files.append(f)
             b = configs.resolve(m, p, c).build
-            k = paths.out() / "kinds" / p / f"{m}_{b.key}.json" if b else None
+            k = paths.out_for(p) / "kinds" / p / f"{m}_{b.key}.json" if b else None
             if k is not None and k.is_file():
                 refs += ["--reference", f"{m}/{p}/{c}={k}"]
     files = [f for f in files if plan.dry or f.is_file()]

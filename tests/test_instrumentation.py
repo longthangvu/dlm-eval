@@ -277,3 +277,18 @@ def test_instrumentation_report(tmp_path, monkeypatch):
     assert i["vs_ref"]["differing_ids"] == [4]
     assert i["summary"]["prefill"]["mean_share"] == pytest.approx(0.2 / 1.03)
     assert (tmp_path / "rep" / "provenance.json").is_file()
+
+
+def test_gpu_devfreq_found_on_both_l4t_layouts(tmp_path, monkeypatch):
+    """L4T 36 moved the GPU's devfreq node under bus@0 (orin); envrecord finds either layout."""
+    from dlmeval import envrecord
+
+    new = tmp_path / "platform" / "bus@0" / "17000000.gpu" / "devfreq" / "17000000.gpu"
+    new.mkdir(parents=True)
+    (new / "cur_freq").write_text("918000000\n")
+    pats = (str(tmp_path / "platform" / "*17000000*" / "devfreq" / "17000000*"),
+            str(tmp_path / "platform" / "*" / "*17000000*" / "devfreq" / "17000000*"))
+    monkeypatch.setattr(envrecord, "GPU_DEVFREQ", pats)
+    assert envrecord._gpu_devfreq() == str(new)
+    monkeypatch.setattr(envrecord, "GPU_DEVFREQ", (str(tmp_path / "none"),))
+    assert envrecord._gpu_devfreq() is None

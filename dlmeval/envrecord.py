@@ -62,15 +62,29 @@ def _jetson() -> dict | None:
         return None
     rec = {"nvpmodel": _cmd("nvpmodel", "-q"), "l4t": _read("/etc/nv_tegra_release"),
            "jetson_clocks": _cmd("jetson_clocks", "--show")}  # None where it needs root
-    for name, path in (("gpu_cur_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/cur_freq"),
-                       ("gpu_max_freq", "/sys/devices/platform/17000000.ga10b/devfreq/17000000.ga10b/max_freq"),
-                       ("emc_rate", "/sys/kernel/debug/bpmp/debug/clk/emc/rate")):
-        rec[name] = _read(path)
+    gpu = _gpu_devfreq()
+    for name in ("cur_freq", "min_freq", "max_freq"):
+        rec[f"gpu_{name}"] = _read(f"{gpu}/{name}") if gpu else None
+    rec["gpu_devfreq"] = gpu
+    rec["emc_rate"] = _read("/sys/kernel/debug/bpmp/debug/clk/emc/rate")  # root only on L4T 36
     rec["nvmap"] = {k: _read(f"/sys/module/nvmap/parameters/{k}")  # the page pool (dlmeval.memory.MeminfoUsed)
                     for k in ("enable_page_pools", "pool_size", "shrink_page_pools")}
     rec["thermal_mC"] = {_read(f"{z}/type") or z.rsplit("/", 1)[-1]: _read(f"{z}/temp")
                          for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*"))}
     return rec
+
+
+# the GPU's devfreq node: /sys/devices/platform/17000000.ga10b/... before L4T 36, /sys/devices/platform/bus@0/
+# 17000000.gpu/... on L4T 36 (orin, JetPack 6; hosts/orin note 20261125, `jetson_clocks` check)
+GPU_DEVFREQ = ("/sys/devices/platform/*17000000*/devfreq/17000000*", "/sys/devices/platform/*/*17000000*/devfreq/17000000*")
+
+
+def _gpu_devfreq() -> str | None:
+    for pat in GPU_DEVFREQ:
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return hits[0]
+    return None
 
 
 def _mac() -> dict | None:

@@ -80,6 +80,9 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
             torch.mps.synchronize()
         loaded.dev.sync()
 
+    from dlmeval import envrecord  # noqa: PLC0415
+
+    env_start = envrecord.record()  # clocks and thermal state: a back-to-back benchmark can run hotter than requests
     gen = torch.Generator().manual_seed(0)
     vocab = int(spec.config.vocab_size)
     out: dict = {}
@@ -114,7 +117,7 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
     res = {"model": model, "artifact": str(artifact_dir), "device": device, "pasts": pasts,
            "warmup": warmup, "iters": iters, "repeats": repeats, "adaptations": list(adaptations),
            "kinds": out, "twins": twins, "kv_cap": fwd.kv.fixed or None,
-           "kv_bytes_per_row": _kv_bytes_per_row(fwd),
+           "kv_bytes_per_row": _kv_bytes_per_row(fwd), "env_start": env_start, "env_end": envrecord.record(),
            **presets.provenance()}
     if prefill:
         res["prefill"] = _prefill(fwd, spec, prefill, device, warmup, iters, repeats, sync, gen, vocab)
