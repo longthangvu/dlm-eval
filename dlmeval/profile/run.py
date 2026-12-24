@@ -496,13 +496,36 @@ def main(argv=None) -> None:
                    help="traced on Metal: one Instruments recording per K requests, merged into traced/ from traced/part<k>/ "
                         "(0, or K >= n: one recording written straight to traced/, no part dirs)")
     p.add_argument("--requests", help="a:b, measure only requests a..b-1 (ids stay global)")
+    p.add_argument("--oom-ok", action="store_true",
+                   help="untraced: an out-of-memory error is the outcome (oom.json in the kind dir, exit 0), not a "
+                        "failure; the sweeps pass it, so a host's measured maximum is recorded")
     p.add_argument("--kind-dir", help=argparse.SUPPRESS)
     p.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if args.kind == "traced" and not args.inner:
         traced(args, [a for a in argv if a != "--inner"])
+    elif args.oom_ok and args.kind == "untraced":
+        try:
+            inner(args)
+        except Exception as e:  # noqa: BLE001
+            if not is_oom(e):
+                raise
+            out = pathlib.Path(args.out) / (args.kind_dir or args.kind)
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "oom.json").write_text(json.dumps({
+                "error": f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}",
+                "context_tokens": args.context_tokens, "max_new_tokens": args.max_new_tokens, "n": args.n,
+                "device": args.device, "tvm_commit": _tvm_commit()}, indent=1) + "\n")
+            print(f"[profile] out of memory: recorded in {out / 'oom.json'}", file=sys.stderr)
     else:
         inner(args)
+
+
+def is_oom(e: BaseException) -> bool:
+    """A device out-of-memory error, from torch (CUDA, MPS) or the TVM runtime."""
+    names = {type(x).__name__ for x in type(e).__mro__}
+    text = str(e).lower()
+    return "OutOfMemoryError" in names or "out of memory" in text or "cudaerrormemoryallocation" in text
 
 
 if __name__ == "__main__":

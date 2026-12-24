@@ -149,11 +149,13 @@ def profile(model: str, preset: str, config: str, n: int = 10, tokens: int = 256
     leaf = f"{backend}_{task}_" + (f"ctx{context}" if context else str(tokens))
     out = paths.out_for(preset) / "profile" / preset / model / (as_ or config) / leaf
     cmds = []
+    split = presets.get(preset).get("trace_split")  # Metal: one Instruments recording per `split` requests
     for kind in ("untraced", "traced", "count"):
         if not _kind_done(out, kind):
             cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, "--task", task, "--n", str(n),
                    "--max-new-tokens", str(tokens), "--kind", kind, "--out", str(out),
-                   *(["--context-tokens", str(context)] if context else [])]
+                   *(["--context-tokens", str(context)] if context else []),
+                   *(["--trace-split", str(split)] if kind == "traced" and split else [])]
             cmds.append(cmd)
     label = f"profile {model} {as_ or config} {task} n={n} {leaf.split('_')[-1]}" + (f" args={args}" if args else "")
     done = not cmds
@@ -170,13 +172,14 @@ def sweep(model: str, preset: str, config: str, axis: str, value: int, n: int = 
     else:
         raise SystemExit(f"sweep axis {axis!r}: context or budget")
     out = paths.out_for(preset) / "sweep" / preset / model / config / leaf
-    done = _kind_done(out, "untraced")
+    oom = (out / "untraced" / "oom.json").is_file()  # the host's measured maximum (dlmeval.profile.run --oom-ok)
+    done = _kind_done(out, "untraced") or oom
     # peak memory at the protocol's interval: profile runs leave the sampler off unless asked (dlmeval.profile.run)
     mem = ["--arg", f"mem_sample_ms={protocol.load()['memory']['sample_interval_ms']}"]
     cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, *mem, "--task", "gsm8k", "--n", str(n), *extra,
-           "--kind", "untraced", "--out", str(out)]
+           "--kind", "untraced", "--oom-ok", "--out", str(out)]
     return Step("sweep", f"sweep {model} {config} {leaf} n={n}", [] if done else [cmd], out, done,
-                note="done" if done else "new")
+                note=("out of memory (measured maximum)" if oom else "done") if done else "new")
 
 
 def cold(model: str, preset: str) -> Step:

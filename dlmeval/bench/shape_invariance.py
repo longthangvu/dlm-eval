@@ -438,6 +438,9 @@ def main(argv=None):
         try:
             import triton  # noqa: F401, PLC0415
 
+            from dlmeval.run.runner import _triton_toolchain_env  # noqa: PLC0415
+
+            _triton_toolchain_env()  # orin's Triton wheel ships no ptxas / cuda.h: point it at the system CUDA
             impls.append("triton_inv")
         except ImportError:
             print("triton not importable: triton_inv skipped")

@@ -1127,3 +1127,64 @@ def test_signpost_library_lookup(tmp_path, monkeypatch):
     else:
         with pytest.raises(FileNotFoundError, match="01_setup.sh metal"):
             ranges._signpost_path()
+
+
+def test_oom_ok_records_the_measured_maximum(tmp_path, monkeypatch):
+    """--oom-ok (the sweeps): an out-of-memory error writes oom.json and returns; any other error still raises,
+    and the sweep step counts oom.json as done."""
+    import json as _json
+
+    from dlmeval import steps
+    from dlmeval.profile import run
+
+    class AcceleratorError(RuntimeError):
+        pass
+
+    assert run.is_oom(AcceleratorError("CUDA error: out of memory")) and not run.is_oom(ValueError("shape"))
+
+    def boom(args):
+        raise AcceleratorError("CUDA error: out of memory\nmore")
+
+    monkeypatch.setattr(run, "inner", boom)
+    monkeypatch.setattr(run, "_tvm_commit", lambda: None)
+    out = tmp_path / "ctx2048"
+    run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--context-tokens", "2048", "--oom-ok", "--out", str(out)])
+    rec = _json.loads((out / "untraced" / "oom.json").read_text())
+    assert rec["error"] == "AcceleratorError: CUDA error: out of memory" and rec["context_tokens"] == 2048
+
+    def other(args):
+        raise ValueError("shape")
+
+    monkeypatch.setattr(run, "inner", other)
+    with pytest.raises(ValueError):
+        run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--oom-ok", "--out", str(tmp_path / "x")])
+    with pytest.raises(AcceleratorError):  # without --oom-ok an out of memory is a failure
+        monkeypatch.setattr(run, "inner", boom)
+        run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--out", str(tmp_path / "y")])
+    assert steps._kind_done(out, "untraced") is False and (out / "untraced" / "oom.json").is_file()
+
+
+def test_sweep_step_counts_oom_as_done(tmp_path, monkeypatch):
+    from dlmeval import paths as _paths
+    from dlmeval import steps
+
+    monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
+    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 2048)
+    assert not s.done and "--oom-ok" in s.cmds[-1]
+    (s.out / "untraced").mkdir(parents=True)
+    (s.out / "untraced" / "oom.json").write_text("{}")
+    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 2048)
+    assert s.done and s.note == "out of memory (measured maximum)"
+
+
+def test_profile_step_splits_metal_traces(tmp_path, monkeypatch):
+    """m4 traced profiles record trace_split requests per Instruments recording; CUDA records one."""
+    from dlmeval import paths as _paths
+    from dlmeval import steps
+
+    monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
+    m4 = steps.profile("sdar", "m4", "B2")
+    traced = [c for c in m4.cmds if "traced" in c]
+    assert traced and traced[0][traced[0].index("--trace-split") + 1] == "2"
+    assert all("--trace-split" not in c for c in m4.cmds if "traced" not in c)
+    assert all("--trace-split" not in c for c in steps.profile("sdar", "ws", "B2").cmds)

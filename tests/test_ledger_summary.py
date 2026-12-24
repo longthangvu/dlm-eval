@@ -58,9 +58,9 @@ def test_summary_pools_tasks_of_one_context(tmp_path):
     assert s["config"] == "B4_final" and s["tasks"] == ["gsm8k", "humaneval"] and s["requests"] == 4
     assert s["wall_ms"] == 200.0 and s["closure_min"] == 1.0 and s["dtype_bytes"] == 2
     # each window counted once (it has three cell rows); four requests
-    assert s["forwards"] == [{"kind": "block", "role": "commit", "rows": 4, "past": 94, "count": 4},
-                             {"kind": "prefill", "role": "prefill", "rows": 90, "past": 0, "count": 4},
-                             {"kind": "block", "role": "step", "rows": 4, "past": 90, "count": 8}]
+    assert s["forwards"] == [{"kind": "block", "role": "commit", "rows": 4, "past": 94, "segments": 1, "count": 4},
+                             {"kind": "prefill", "role": "prefill", "rows": 90, "past": 0, "segments": 1, "count": 4},
+                             {"kind": "block", "role": "step", "rows": 4, "past": 90, "segments": 1, "count": 8}]
     assert s["cells_ms"]["step"] == {"gemm": 8 * 5.0, "host_launch": 8 * 0.5}
     assert s["cells_ms"]["request"] == {"setup": 4.0}
     assert s["peak_gib"] == 3.0 and s["peak_source"] == "device_used_delta_peak_gib"
