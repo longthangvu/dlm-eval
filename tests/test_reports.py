@@ -216,3 +216,26 @@ def test_remaining_main_writes_once(tmp_path):
     assert {p.name for p in out.iterdir()} == {"remaining.json", "remaining.md", "remaining.png", "provenance.json"}
     with pytest.raises(SystemExit):
         remaining.main([str(lp), "--out", str(out)])
+
+
+def test_ablation_forward_reads_kind_bench_outputs(tmp_path, monkeypatch):
+    """E3.3 at the forward level: kind_bench files where dlmeval.steps.kind_bench writes them; concat kinds give
+    the VM-only ratio and the ratio with the past assembled per call."""
+    from dlmeval import paths as _paths
+
+    d = tmp_path / "kinds" / "ws"
+    d.mkdir(parents=True)
+    ms = lambda v: {"256": v, "1024": v}  # noqa: E731
+    (d / "fast_dllm_v2_chain_window.json").write_text(json.dumps({"kinds": {
+        "block": {"rows": 32, "path": "inplace", "ms": ms(9.0)},
+        "partial": {"rows": 8, "path": "inplace", "ms": ms(8.0)}}}))
+    (d / "fast_dllm_v2_chain_fix2.json").write_text(json.dumps({"kinds": {
+        "block": {"rows": 32, "path": "inplace", "ms": ms(9.0)},
+        "partial": {"rows": 8, "path": "concat", "ms": ms(8.5), "ms_assembled": ms(10.0)}}}))
+    monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
+    files: list = []
+    rows = {r["label"]: r["ratio"] for r in ablation.forward("fast_dllm_v2", "ws", files)}
+    assert rows["full / partial recomputation (chain_window)"]["256"] == pytest.approx(9.0 / 8.0)
+    assert rows["in-place / concat, kind partial (inplace / concat)"]["1024"] == pytest.approx(8.0 / 8.5)
+    assert rows["in-place / concat with the past assembled per call, kind partial"]["256"] == pytest.approx(0.8)
+    assert "in-place / concat with the past assembled per call, kind block" not in rows

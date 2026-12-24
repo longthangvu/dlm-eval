@@ -12,6 +12,12 @@ capture among them), then `--iters` calls timed between device synchronizations;
 `--repeats` such means is reported. A `writes="replace"` kind writes its rows at [past, past + rows).
 The host work of the HF loop around a call (and the shim's routing) is not included.
 
+The kinds that run the concat path instead (not in-place: e.g. a `writes="replace"` kind on an artifact exported with
+`--kv-replace concat`) are timed too, with `"path": "concat"`: `ms` is the VM call alone, on persistent past K/V
+tensors of `past` rows (comparable with an in-place kind's `ms`); `ms_assembled` adds what the runner does before each
+such call, the past concatenated anew per layer (two pieces, K and V) and wrapped for TVM. Their K/V outputs are not
+stored anywhere (the loop's own cache update is request-level work).
+
 Selection-build options:
 - On an artifact exported with --cuda-graph-twins, `ms` times the *plain* functions (graphs off for
   every kind), the estimator's ungraphed cost.
@@ -61,6 +67,8 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
         raise SystemExit("kind_bench: needs an in-place artifact (export --kv-cache inplace)")
     todo = [k for k in spec.kinds if k.name in fwd.inplace_kinds and k.has_past and isinstance(k.rows, int)
             and (kinds is None or k.name in kinds)]
+    concat = [k for k in spec.kinds if k.name not in fwd.inplace_kinds and k.has_past and isinstance(k.rows, int)
+              and (kinds is None or k.name in kinds)]
     twins = sorted(fwd.graph_kinds) if fwd.graph_twins else []
     if fwd.graph_twins:
         fwd.graph_kinds = set()  # `ms`: the plain functions
@@ -78,7 +86,7 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
     for k in todo:
         rows = int(k.rows)
         res = out[k.name] = {"rows": rows, "mask": k.mask, "writes": k.writes, "graph": k.name in fwd.graph_kinds,
-                             "ms": {}}
+                             "path": "inplace", "ms": {}}
         for past in pasts:
             fwd.kv.ensure(past + rows, 0)
             ids = torch.randint(0, vocab, (1, rows), generator=gen).to(device)
@@ -98,6 +106,8 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
                 means.append((time.perf_counter() - t0) * 1e3 / iters)
             res["ms"][str(past)] = round(statistics.median(means), 4)
             res.setdefault("spread", {})[str(past)] = round(max(means) - min(means), 4)
+    for k in concat:
+        out[k.name] = _concat_kind(fwd, loaded, k, pasts, device, warmup, iters, repeats, sync, gen, vocab)
     res = {"model": model, "artifact": str(artifact_dir), "device": device, "pasts": pasts,
            "warmup": warmup, "iters": iters, "repeats": repeats, "adaptations": list(adaptations),
            "kinds": out, "twins": twins, "kv_cap": fwd.kv.fixed or None,
@@ -110,6 +120,55 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
             raise SystemExit("kind_bench --graph-keys: needs an artifact exported with --cuda-graph-twins")
         res["graph"] = {k.name: _graph_keys(fwd, loaded, k, graph_keys, graph_past0, device, iters, sync, gen, vocab)
                         for k in todo if k.name in twins}
+    return res
+
+
+def _timed(run, warmup: int, iters: int, repeats: int, sync) -> tuple[float, float]:
+    """(median of `repeats` means over `iters` calls, their spread), ms, after `warmup` calls."""
+    for _ in range(warmup):
+        run()
+    sync()
+    means = []
+    for _ in range(repeats):
+        t0 = time.perf_counter()
+        for _ in range(iters):
+            run()
+        sync()
+        means.append((time.perf_counter() - t0) * 1e3 / iters)
+    return round(statistics.median(means), 4), round(max(means) - min(means), 4)
+
+
+def _concat_kind(fwd, loaded, k, pasts, device: str, warmup: int, iters: int, repeats: int, sync, gen,
+                 vocab: int) -> dict:
+    """A concat-path kind: the VM call on persistent past K/V (`ms`), and with the past assembled per call
+    (`ms_assembled`: torch.cat of two pieces per layer, K and V, then the TVM wrappers), as BareForward runs it."""
+    import torch  # noqa: PLC0415
+
+    rows, kv, n = int(k.rows), fwd.kv, fwd.spec.config.num_layers
+    res = {"rows": rows, "mask": k.mask, "writes": k.writes, "graph": False, "path": "concat", "ms": {},
+           "ms_assembled": {}}
+
+    def call(args, kvw):
+        if fwd.metal:
+            torch.mps.synchronize()  # torch and TVM use different Metal command queues
+        fwd.loaded.vm[fwd._fn(k.name)](*args, kvw[:n], kvw[n:], loaded.params)
+        if fwd.metal:
+            loaded.dev.sync()
+
+    for past in pasts:
+        ids = torch.randint(0, vocab, (1, rows), generator=gen).to(device)
+        args = list(fwd._inputs(k.name, ids, None, past))
+        if k.mask == "explicit":
+            args.append(fwd._bias_input(k.name, torch.zeros(1, 1, rows, past + rows, device=device)))
+        half = past // 2
+        pieces = [[torch.randn(1, kv.heads, m, kv.dim, dtype=kv.dtype, device=device) for m in (half, past - half)]
+                  for _ in range(2 * n)]
+        whole = [torch.cat(p, dim=-2) for p in pieces]
+        res["ms"][str(past)], res.setdefault("spread", {})[str(past)] = _timed(
+            lambda: call(args, fwd._kv_inputs(whole)), warmup, iters, repeats, sync)
+        res["ms_assembled"][str(past)], _ = _timed(
+            lambda: call(args, fwd._kv_inputs([torch.cat(p, dim=-2) for p in pieces])), warmup, iters, repeats, sync)
+        del pieces, whole
     return res
 
 

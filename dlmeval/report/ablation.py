@@ -133,8 +133,10 @@ def forward_sources(model: str, preset: str) -> dict[str, Path]:
     p = paths.REPO / "data" / "selector" / preset / f"{model}.json"
     if p.is_file():
         out["sel (selection profile, historical)"] = p
-    for f in sorted((paths.out() / "bench" / preset).glob(f"kinds_{model}_*.json")):
+    for f in sorted((paths.out_for(preset) / "bench" / preset).glob(f"kinds_{model}_*.json")):
         out[f.stem.removeprefix(f"kinds_{model}_")] = f
+    for f in sorted((paths.out_for(preset) / "kinds" / preset).glob(f"{model}_*.json")):  # dlmeval.steps.kind_bench
+        out[f.stem.removeprefix(f"{model}_")] = f
     return out
 
 
@@ -164,9 +166,16 @@ def forward(model: str, preset: str, files: list) -> list[dict]:
             pasts = sorted(set(a) & set(b), key=int)
             if pasts:
                 files += [src["chain_window"], src["chain_fix2"]]
-                out.append({"id": "E3.3", "label": f"in-place / concat, kind {kind}",
+                paths_ = (w[kind].get("path"), c[kind].get("path"))
+                out.append({"id": "E3.3", "label": f"in-place / concat, kind {kind} ({paths_[0] or '?'} / {paths_[1] or '?'})",
                             "source": [paths.rel(src["chain_window"]), paths.rel(src["chain_fix2"])],
                             "ratio": {q: a[q] / b[q] for q in pasts}})
+                asm = c[kind].get("ms_assembled") or {}
+                if asm and c[kind].get("path") == "concat":
+                    qs = [q for q in pasts if q in asm]
+                    out.append({"id": "E3.3", "label": f"in-place / concat with the past assembled per call, kind {kind}",
+                                "source": [paths.rel(src["chain_window"]), paths.rel(src["chain_fix2"])],
+                                "ratio": {q: a[q] / asm[q] for q in qs}})
     return out
 
 
