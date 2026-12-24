@@ -1185,6 +1185,8 @@ def test_profile_step_splits_metal_traces(tmp_path, monkeypatch):
     monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
     m4 = steps.profile("sdar", "m4", "B2")
     traced = [c for c in m4.cmds if "traced" in c]
-    assert traced and traced[0][traced[0].index("--trace-split") + 1] == "2"
+    assert traced and traced[0][traced[0].index("--trace-split") + 1] == "1"
+    kinds = [c[c.index("--kind") + 1] for c in m4.cmds if "--kind" in c]
+    assert kinds == ["untraced", "count", "traced"]  # a traced failure must not take the count kind with it
     assert all("--trace-split" not in c for c in m4.cmds if "traced" not in c)
     assert all("--trace-split" not in c for c in steps.profile("sdar", "ws", "B2").cmds)

@@ -18,9 +18,10 @@
 #                    allocator asserts under unified memory)
 #   slice_hours      restart a task's process after about this many hours, resuming from its request
 #                    cache (MPS: a process's footprint grows 3-4 GiB/h)
-#   trace_split      traced profiles (Metal): one Instruments recording per this many requests. A 10-request
-#                    bare recording outlives xctrace's save (SIGTERM after the grace period, or jetsam);
-#                    K = 4 kept all 10 for TVM Fast-dLLM v2 at 256 tokens (hosts/m4 xctrace note, fact 10)
+#   trace_split      traced profiles (Metal): one Instruments recording per this many requests. Exporting a
+#                    10-request bare recording takes xctrace to a ~13 GB footprint on the 16 GB M4: SIGKILL, or
+#                    SIGTERM at the grace period (m4 Phase 10 batch 2). 1 is what the m4 ledgers that passed used;
+#                    a long bare request can still lose its signposts (hosts/m4 xctrace and k0 notes)
 
 [ws]
 description = "Workstation: NVIDIA RTX 4500 Ada (sm_89), 24 GB GDDR6"
@@ -60,7 +61,7 @@ mem_budget_gib = 11.8       # Metal recommendedMaxWorkingSetSize on a 16 GB M4
 datasheet_bw_GBps = 120.0   # LPDDR5X (Apple M4 specifications)
 device = "mps"
 slice_hours = 0.75
-trace_split = 2
+trace_split = 1
 
 [cuda]
 description = "Any local NVIDIA GPU (target from the device)"
@@ -81,4 +82,4 @@ ctas_per_sm = 16
 dtype = "float16"
 device = "mps"
 slice_hours = 0.75
-trace_split = 2
+trace_split = 1

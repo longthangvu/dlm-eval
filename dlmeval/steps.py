@@ -9,7 +9,7 @@ DLMEVAL_OUT only and skips what is already finished, so a rerun resumes.
         dlmeval.run.suite: one run id per task (manifests decide resume / skip). A config `<name>@round1` or
         `@round0` runs from history/e34/copy.sh's patched copy.
   profile <model> <config> [--n 10] [--tokens 256] [--task gsm8k] [--context 0] [--args A] [--as NAME]
-        dlmeval.profile.run three times (untraced, traced, count) into
+        dlmeval.profile.run three times (untraced, count, traced) into
         <OUT>/profile/<preset>/<model>/<NAME>/<backend>_<task>_<tokens | ctx<context>>/ (docs/06_analysis.md)
   sweep <model> <config> --axis context|budget --value V [--n 5]
         dlmeval.profile.run untraced: context = padded GSM8K of V tokens with 256 new tokens, budget = V new
@@ -150,7 +150,8 @@ def profile(model: str, preset: str, config: str, n: int = 10, tokens: int = 256
     out = paths.out_for(preset) / "profile" / preset / model / (as_ or config) / leaf
     cmds = []
     split = presets.get(preset).get("trace_split")  # Metal: one Instruments recording per `split` requests
-    for kind in ("untraced", "traced", "count"):
+    # count before traced: a failed traced kind ends the step, and should not take the count kind with it
+    for kind in ("untraced", "count", "traced"):
         if not _kind_done(out, kind):
             cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, "--task", task, "--n", str(n),
                    "--max-new-tokens", str(tokens), "--kind", kind, "--out", str(out),
