@@ -129,6 +129,16 @@ configs = ["B0", "B1", "B2"]
 tasks = "all"
 when = "the historical reuse rule fails for the cell (dlmeval.report.completion)"
 
+[[run]]
+id = "3o"
+title = "orin Nemotron B1 on the headline tasks again: a fresh compile does not reproduce the published run (item 0), whose Inductor cache is not shipped"
+hosts = ["orin"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["B1"]
+tasks = "all"
+n = 50
+
 # ---- ablations (calibration tasks: gsm8k and humaneval, ids 0-49) --------------------------------------------------
 
 [[run]]
