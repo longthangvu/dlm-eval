@@ -121,6 +121,13 @@ def peaks_file(preset: str) -> Path | None:
     return h / rel if rel and h is not None and (h / rel).is_file() else None
 
 
+def traced_complete(t: Path) -> bool:
+    """A finished traced kind: its marker, or (copies written before the nsys path wrote one) the nsys export with
+    its kernel classes, or the merged Metal windows. A recording still running, or killed, has none of these."""
+    return ((t / "export.done").is_file() or (t / "windows.json").is_file()
+            or ((t / "trace.sqlite").is_file() and (t / "kernel_classes.json").is_file()))
+
+
 def ledgers(plan: Plan, presets_: list[str]) -> list[Path]:
     """analyze + summary per (preset, model); returns the summary directories."""
     out = []
@@ -128,7 +135,7 @@ def ledgers(plan: Plan, presets_: list[str]) -> list[Path]:
         for m in configs.MODELS:
             root = paths.out_for(p) / "profile" / p / m  # a device's pulled copy on ws (paths.out_for)
             dirs = sorted(d for d in root.glob("*/*") if (d / "untraced").is_dir() and (d / "count").is_dir()
-                          and (d / "traced").is_dir()) if root.is_dir() else []
+                          and traced_complete(d / "traced")) if root.is_dir() else []
             if not dirs:
                 plan.skip(f"ledger_{p}_{m}", f"no complete profiles under {paths.rel(root)}")
                 continue

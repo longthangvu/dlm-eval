@@ -239,3 +239,22 @@ def test_ablation_forward_reads_kind_bench_outputs(tmp_path, monkeypatch):
     assert rows["in-place / concat, kind partial (inplace / concat)"]["1024"] == pytest.approx(8.0 / 8.5)
     assert rows["in-place / concat with the past assembled per call, kind partial"]["256"] == pytest.approx(0.8)
     assert "in-place / concat with the past assembled per call, kind block" not in rows
+
+
+def test_ledgers_take_only_finished_traces(tmp_path):
+    """A traced kind counts when marked, or when its nsys export or merged Metal windows exist; a recording that is
+    still running (Metal parts only) or was killed (summaries only) does not."""
+    from dlmeval.report.all import traced_complete
+
+    def t(name, *files):
+        d = tmp_path / name
+        d.mkdir()
+        for f in files:
+            (d / f).write_text("x")
+        return d
+
+    assert traced_complete(t("marked", "export.done"))
+    assert traced_complete(t("nsys", "trace.sqlite", "kernel_classes.json"))
+    assert traced_complete(t("metal", "windows.json"))
+    assert not traced_complete(t("killed", "profile_summary.json", "kernel_classes.json"))
+    assert not traced_complete(t("running"))
