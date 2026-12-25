@@ -1129,9 +1129,9 @@ def test_signpost_library_lookup(tmp_path, monkeypatch):
             ranges._signpost_path()
 
 
-def test_oom_ok_records_the_measured_maximum(tmp_path, monkeypatch):
-    """--oom-ok (the sweeps): an out-of-memory error writes oom.json and returns; any other error still raises,
-    and the sweep step counts oom.json as done."""
+def test_limit_ok_records_the_measured_maximum(tmp_path, monkeypatch):
+    """--limit-ok (the sweeps): out of memory, or a call beyond a CUDA-graph build's kv_cap, writes limit.json with
+    the reason and returns; any other error still raises, and the sweep step counts limit.json as done."""
     import json as _json
 
     from dlmeval import steps
@@ -1140,7 +1140,10 @@ def test_oom_ok_records_the_measured_maximum(tmp_path, monkeypatch):
     class AcceleratorError(RuntimeError):
         pass
 
-    assert run.is_oom(AcceleratorError("CUDA error: out of memory")) and not run.is_oom(ValueError("shape"))
+    kv = RuntimeError("cuda graph: the call needs 4152 cache rows, the artifact's kv_cap is 4096 (re-export with a "
+                      "larger --kv-cap)")
+    assert run.limit_reason(AcceleratorError("CUDA error: out of memory")) == "out of memory"
+    assert run.limit_reason(kv) == "kv_cap" and run.limit_reason(ValueError("shape")) is None
 
     def boom(args):
         raise AcceleratorError("CUDA error: out of memory\nmore")
@@ -1148,33 +1151,42 @@ def test_oom_ok_records_the_measured_maximum(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "inner", boom)
     monkeypatch.setattr(run, "_tvm_commit", lambda: None)
     out = tmp_path / "ctx2048"
-    run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--context-tokens", "2048", "--oom-ok", "--out", str(out)])
-    rec = _json.loads((out / "untraced" / "oom.json").read_text())
+    run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--context-tokens", "2048", "--limit-ok", "--out", str(out)])
+    rec = _json.loads((out / "untraced" / "limit.json").read_text())
     assert rec["error"] == "AcceleratorError: CUDA error: out of memory" and rec["context_tokens"] == 2048
+    assert rec["reason"] == "out of memory"
+
+    def cap(args):
+        raise kv
+
+    monkeypatch.setattr(run, "inner", cap)
+    run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--context-tokens", "4096", "--limit-ok",
+              "--out", str(tmp_path / "ctx4096")])
+    assert _json.loads((tmp_path / "ctx4096" / "untraced" / "limit.json").read_text())["reason"] == "kv_cap"
 
     def other(args):
         raise ValueError("shape")
 
     monkeypatch.setattr(run, "inner", other)
     with pytest.raises(ValueError):
-        run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--oom-ok", "--out", str(tmp_path / "x")])
-    with pytest.raises(AcceleratorError):  # without --oom-ok an out of memory is a failure
+        run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--limit-ok", "--out", str(tmp_path / "x")])
+    with pytest.raises(AcceleratorError):  # without --limit-ok an out of memory is a failure
         monkeypatch.setattr(run, "inner", boom)
         run.main(["m", "--task", "gsm8k", "--kind", "untraced", "--out", str(tmp_path / "y")])
-    assert steps._kind_done(out, "untraced") is False and (out / "untraced" / "oom.json").is_file()
+    assert steps._kind_done(out, "untraced") is False and (out / "untraced" / "limit.json").is_file()
 
 
-def test_sweep_step_counts_oom_as_done(tmp_path, monkeypatch):
+def test_sweep_step_counts_a_limit_as_done(tmp_path, monkeypatch):
     from dlmeval import paths as _paths
     from dlmeval import steps
 
     monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
-    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 2048)
-    assert not s.done and "--oom-ok" in s.cmds[-1]
+    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 4096)
+    assert not s.done and "--limit-ok" in s.cmds[-1]
     (s.out / "untraced").mkdir(parents=True)
-    (s.out / "untraced" / "oom.json").write_text("{}")
-    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 2048)
-    assert s.done and s.note == "out of memory (measured maximum)"
+    (s.out / "untraced" / "limit.json").write_text('{"reason": "kv_cap"}')
+    s = steps.sweep("nemotron_diffusion", "orin", "B2", "context", 4096)
+    assert s.done and s.note == "limit: kv_cap"
 
 
 def test_profile_step_splits_metal_traces(tmp_path, monkeypatch):

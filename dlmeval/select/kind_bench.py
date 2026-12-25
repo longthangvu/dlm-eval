@@ -91,8 +91,10 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
         res = out[k.name] = {"rows": rows, "mask": k.mask, "writes": k.writes, "graph": k.name in fwd.graph_kinds,
                              "path": "inplace", "ms": {}}
         for past in pasts:
-            if k.name in fwd.graph_kinds and fwd.kv.fixed and past + rows > fwd.kv.fixed:
-                res.setdefault("skipped", {})[str(past)] = f"past + rows > kv_cap {fwd.kv.fixed} (graphed)"
+            # a CUDA-graph build allocates the cache once at kv_cap rows, and every in-place kind writes into it
+            # (twin builds too, whose plain functions `ms` times): a past beyond it is the build's limit, recorded
+            if fwd.kv.fixed and past + rows > fwd.kv.fixed:
+                res.setdefault("skipped", {})[str(past)] = f"past + rows > kv_cap {fwd.kv.fixed}"
                 continue
             fwd.kv.ensure(past + rows, 0)
             ids = torch.randint(0, vocab, (1, rows), generator=gen).to(device)

@@ -173,14 +173,15 @@ def sweep(model: str, preset: str, config: str, axis: str, value: int, n: int = 
     else:
         raise SystemExit(f"sweep axis {axis!r}: context or budget")
     out = paths.out_for(preset) / "sweep" / preset / model / config / leaf
-    oom = (out / "untraced" / "oom.json").is_file()  # the host's measured maximum (dlmeval.profile.run --oom-ok)
-    done = _kind_done(out, "untraced") or oom
+    limit = out / "untraced" / "limit.json"  # beyond the host's measured maximum (dlmeval.profile.run --limit-ok)
+    hit = limit.is_file()
+    done = _kind_done(out, "untraced") or hit
     # peak memory at the protocol's interval: profile runs leave the sampler off unless asked (dlmeval.profile.run)
     mem = ["--arg", f"mem_sample_ms={protocol.load()['memory']['sample_interval_ms']}"]
     cmd = [PY, "-m", "dlmeval.profile.run", model, *flags, *mem, "--task", "gsm8k", "--n", str(n), *extra,
-           "--kind", "untraced", "--oom-ok", "--out", str(out)]
+           "--kind", "untraced", "--limit-ok", "--out", str(out)]
     return Step("sweep", f"sweep {model} {config} {leaf} n={n}", [] if done else [cmd], out, done,
-                note=("out of memory (measured maximum)" if oom else "done") if done else "new")
+                note=(f"limit: {json.loads(limit.read_text()).get('reason', '?')}" if hit else "done") if done else "new")
 
 
 def cold(model: str, preset: str) -> Step:
