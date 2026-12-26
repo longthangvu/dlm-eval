@@ -13,6 +13,8 @@ inputs is skipped with the reason (index.json lists what ran, what was skipped a
   completion         dlmeval.report.completion on the selector evaluation: the completion matrix (protocol 1.0)
   instrumentation    dlmeval.report.instrumentation --presets: item 1's instrumented runs, the prefill / decode split
                      and peak memory per preset, model and config, against the headline runs
+  sweeps             dlmeval.report.sweeps: items 10c / 10g, latency, throughput and peak memory against context and budget
+  deploy             dlmeval.report.deploy: export time, peak RSS and size per deployed build, load time, B1's cold start
   replay, saturation dlmeval.select.replay at d = 0..6 with --max-useful over each model's 2048-token HF logs
                      (<HISTORY>/loop/<m>/*_2048 and <OUT>/loops/<m>/*_2048), then dlmeval.report.saturation
   ablation           dlmeval.report.ablation
@@ -41,8 +43,8 @@ from dlmeval.report import runs as R
 PY = sys.executable
 PRESETS = ("ws", "orin", "m4")
 NAMES = {"B0": "hf", "B1": "tc", "B2": "tir", "c0": "c0", "B3": "B3", "B4": "B4"}
-REPORTS = ("latency", "accuracy", "selector", "config_cost", "completion", "instrumentation", "saturation", "ablation",
-           "remaining", "principles")
+REPORTS = ("latency", "accuracy", "selector", "config_cost", "completion", "instrumentation", "sweeps", "deploy",
+           "saturation", "ablation", "remaining", "principles")
 
 
 class Plan:
@@ -232,6 +234,9 @@ def main(argv=None) -> int:
     if "instrumentation" in only:
         plan.run("instrumentation", [PY, "-m", "dlmeval.report.instrumentation", "--presets", *a.presets,
                                      "--out", str(root / "instrumentation")])
+    for name in ("sweeps", "deploy"):
+        if name in only:
+            plan.run(name, [PY, "-m", f"dlmeval.report.{name}", "--presets", *a.presets, "--out", str(root / name)])
     if "saturation" in only:
         saturation(plan)
     if "ablation" in only:

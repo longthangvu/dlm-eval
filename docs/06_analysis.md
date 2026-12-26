@@ -19,6 +19,8 @@ earlier output.
 | `config_cost` | `dlmeval.report.config_cost` | what configuring costs: the workflow's stages against exhaustive end-to-end tuning |
 | `instrumentation` | `dlmeval.report.instrumentation --presets` | item 1's instrumented runs (`<config>@instr`): the prefill / decode split and peak memory per preset, model and config, each run against its headline run (output identity, latency overhead). Given run directories instead (`--ref`, `--cmp`), the Phase 8 check of one run against sampler-on and instrumented runs |
 | `completion` | `dlmeval.report.completion` | from the selector evaluation: every cell the final evaluation needs, and its status (`docs/07_full_runs.md`) |
+| `sweeps` | `dlmeval.report.sweeps` | items 10c and 10g: latency, throughput and peak memory of B2 and B4 as the prompt (256–4096) or the generation budget (128–2048) grows, with each host's limits (`kv_cap`, out of memory) |
+| `deploy` | `dlmeval.report.deploy` | per deployed build: export time and peak RSS (stage log), library and parameter size, load time; B1's cold start (item 11) |
 | `replay`, `saturation` | `dlmeval.select.replay`, `dlmeval.report.saturation` | E2.1: what wider guessing would buy, replayed offline on the HF loops, against the measured grid |
 | `ablation` | `dlmeval.report.ablation` | E3.1–E3.5: each mechanism's paired net gain over its reference |
 | `ledger_<preset>_<model>`, `remaining` | `dlmeval.profile.analyze`, `.summary`, `dlmeval.report.remaining` | where a request's time goes, and what remains above the reference kernels (this page, below) |

@@ -8,7 +8,7 @@ import pytest
 
 from dlmeval import paths
 from dlmeval.profile import ledger
-from dlmeval.report import ablation, config_cost, prov, remaining, saturation, stats
+from dlmeval.report import ablation, config_cost, deploy, prov, remaining, saturation, stats, sweeps
 from dlmeval.report.accuracy import task_dir
 
 
@@ -118,8 +118,75 @@ def test_config_cost_on_history(tmp_path):
     ws = rep["historical"]["ws"]
     assert ws["grid_exhaustive"] and not rep["historical"]["orin"]["grid_exhaustive"]
     assert ws["shared"]["kernel tuning (database; B2 and selection builds)"]["s"] == pytest.approx(3452.7)
-    assert rep["historical"]["m4"]["proposed"]["selection-build exports"]["status"] == "not timed"
+    ex = rep["historical"]["m4"]["proposed"]["selection-build exports"]
+    if config_cost.retimed_exports("m4")[0] is None:  # the selector logs never timed m4's exports
+        assert ex["status"] == "not timed"
+    else:  # item 12's retimes in m4's stage log: its 3 selection builds
+        assert ex["status"] == "measured" and "3 selection builds" in ex["note"] and 0 < ex["s"] < 600
     assert {r["host"] for r in rep["regret"]} == {"ws", "orin", "m4"}
+
+
+def test_stage_builds_take_the_newest_successful_record(tmp_path, monkeypatch):
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path))
+    monkeypatch.delenv("DLMEVAL_HISTORY", raising=False)
+    log = tmp_path / "stages" / "m4.jsonl"
+    log.parent.mkdir()
+    recs = [{"stage": "build", "rc": 0, "wall_s": 600.0, "end": "2026-12-20T00:00:00Z", "cmd": ["x", "--name", "a"]},
+            {"stage": "build", "rc": 0, "wall_s": 60.0, "end": "2026-12-24T00:00:00Z", "cmd": ["x", "--name", "a.retime"]},
+            {"stage": "build", "rc": 1, "wall_s": 5.0, "end": "2026-12-25T00:00:00Z", "cmd": ["x", "--name", "a"]},
+            {"stage": "bench", "rc": 0, "wall_s": 9.0, "end": "2026-12-25T00:00:00Z", "cmd": ["x", "--name", "b"]}]
+    log.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    builds, _ = config_cost.stage_builds("m4")
+    assert set(builds) == {"a"} and builds["a"]["wall_s"] == 60.0
+    monkeypatch.setattr(config_cost, "selection_artifacts", lambda h: {"a"})
+    assert config_cost.retimed_exports("m4")[0] == 60.0
+    monkeypatch.setattr(config_cost, "selection_artifacts", lambda h: {"a", "b"})  # b never timed: no partial sum
+    assert config_cost.retimed_exports("m4")[0] is None
+
+
+def _sweep_point(root, config, leaf, walls, mem_gib=1.0):
+    un = root / "sweep" / "ws" / "sdar" / config / leaf / "untraced"
+    un.mkdir(parents=True)
+    with (un / "profile_requests.jsonl").open("w") as f:
+        for i, w in enumerate(walls):
+            f.write(json.dumps({"request_id": str(i), "prompt_tokens": 1000, "generated_tokens": 100, "latency_s": w,
+                                "backend_metrics": {"nfe": 10, "peak_mem_above_baseline_bytes": int(mem_gib * 2**30) + i,
+                                                    "peak_mem_counter": "nvml_used", "peak_mem_scope": "device"}}) + "\n")
+    return un
+
+
+def test_sweeps_report_pairs_b4_with_b2_and_keeps_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path))
+    monkeypatch.delenv("DLMEVAL_HISTORY", raising=False)
+    monkeypatch.setattr(sweeps.configs, "MODELS", ("sdar",))
+    _sweep_point(tmp_path, "B2", "ctx1024", [9.0, 2.0, 2.0])
+    _sweep_point(tmp_path, "B4", "ctx1024", [9.0, 1.0, 1.0], mem_gib=0.5)
+    lim = tmp_path / "sweep" / "ws" / "sdar" / "B2" / "ctx4096" / "untraced"
+    lim.mkdir(parents=True)
+    (lim / "limit.json").write_text(json.dumps({"reason": "kv_cap"}))
+    assert sweeps.main(["--presets", "ws", "--out", str(tmp_path / "rep")]) == 0
+    rows = {(r["config"], r["value"]): r for r in json.loads((tmp_path / "rep" / "sweeps.json").read_text())["rows"]}
+    b4 = rows[("B4", 1024)]
+    assert b4["requests"] == 2 and b4["mean_latency_s"] == 1.0 and b4["vs_B2"] == pytest.approx(0.5)  # request 0 out
+    assert b4["gen_tok_s"] == pytest.approx(100.0) and b4["memory"]["max_gib"] == pytest.approx(0.5, abs=1e-6)
+    assert rows[("B2", 4096)]["limit"] == "kv_cap" and "limit: kv_cap" in (tmp_path / "rep" / "sweeps.md").read_text()
+
+
+def test_deploy_cold_start_reads_the_warmup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path))
+    un = tmp_path / "cold" / "ws" / "sdar" / "20261223T000000Z" / "untraced"
+    un.mkdir(parents=True)
+    (un / "profile_summary.json").write_text(json.dumps({"load_latency_s": 2.5}))
+    (un / "profile_summary_extra.json").write_text(json.dumps({"profile": {"warmup": {
+        "latency_s": 14.4, "metrics": {"dynamo_graphs_compiled": 16, "graph_breaks": 15, "recompile_limit_hits": 1}}}}))
+    (un / "profile_requests.jsonl").write_text("".join(json.dumps({"latency_s": x}) + "\n" for x in (1.0, 2.0)))
+    cold, files = deploy._cold("sdar", "ws")
+    assert cold["first_request_s"] == 14.4 and cold["after_mean_s"] == 1.5 and cold["dynamo_graphs_compiled"] == 16
+    assert cold["load_s"] == 2.5 and len(files) == 3
+    assert deploy._export("x", {}, {}) == {"wall_s": None, "source": "not timed"}
+    rec = {"wall_s": 60.0, "peak_rss_mib": 2048.0, "cmd": ["e", "--name", "x.retime"]}
+    assert deploy._export("x", {"x": rec}, {"x": 2}) == {"wall_s": 60.0, "peak_rss_gib": 2.0, "records": 2,
+                                                         "source": "stage log", "retime": True}
 
 
 # --- ablation --------------------------------------------------------------------------------------------------------
@@ -163,9 +230,11 @@ def _ledger():
 def test_remaining_row(tmp_path):
     s = _ledger()
     kinds = tmp_path / "kinds.json"
-    kinds.write_text(json.dumps({"kinds": {"block": {"ms": {"256": 1.0, "512": 2.0}},
-                                           "block_m1": {"ms": {"256": 3.0, "512": 4.0}}}}))
+    kinds.write_text(json.dumps({"kinds": {"block": {"graph": True, "ms": {"256": 1.0, "512": 2.0}},
+                                           "block_m1": {"graph": True, "ms": {"256": 9.0, "512": 9.0},
+                                                        "ms_nograph": {"256": 3.0, "512": 4.0}}}}))
     r = remaining.row(s, remaining.hardware(), kinds)
+    assert r["reference"]["graphed"] == {"block": True, "block_m1": False}  # block_m1's no-graph time is the one used
     assert r["categories_ms"] == {"gemm": 21.5, "attention": 5.0, "kv_cache": 2.0, "other_gpu": 2.5, "policy": 4.0,
                                   "exposed_host": 5.0, "prefill": 10.0}
     assert r["ledger_sum_ms"] == 50.0 and r["actual_ms"] == 50.0

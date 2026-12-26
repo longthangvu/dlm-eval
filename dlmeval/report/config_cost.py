@@ -19,6 +19,9 @@ Per host, three columns, never summed across:
     grid candidate run end to end on the calibration tasks.
 The traces and the replay ran once, on ws, for all hosts; they are listed under ws.
 
+Selection-build exports the selector logs did not time (m4) are taken from the stage log's `build` records of those
+artifacts (item 12 retimes every m4 build; `<name>.retime` is `<name>`), the newest successful record of each.
+
 Every value carries a status: `measured` (timed), `not timed` (shown as –) or `estimate` (derived; never presented as
 measured). On orin and m4 the grid was not exhaustive: the exhaustive column is the grid that was run, and says so.
 
@@ -37,7 +40,7 @@ import json
 import time
 from pathlib import Path
 
-from dlmeval import paths
+from dlmeval import configs, paths
 from dlmeval.report import prov
 from dlmeval.select import configure as C
 
@@ -79,6 +82,40 @@ def selection_compute(pairs: list[dict], reps: int = 3) -> dict:
     return out
 
 
+def selection_artifacts(host: str) -> set[str]:
+    """The artifacts the host's measured grid ran on: the selection builds."""
+    out = set()
+    for m in configs.MODELS:
+        for n in configs.names(m, host):
+            if n.startswith("grid_") and (b := configs.resolve(m, host, n).build) is not None and b.artifact:
+                out.add(b.artifact)
+    return out
+
+
+def stage_builds(host: str) -> tuple[dict[str, dict], Path | None]:
+    """{artifact: the newest successful `build` stage record}, from the host's stage log (a retime counts as its build)."""
+    p = paths.out_for(host) / "stages" / f"{host}.jsonl"
+    if not p.is_file():
+        return {}, None
+    out = {}
+    for s in (json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()):
+        cmd = s.get("cmd") or []
+        if s.get("stage") == "build" and s.get("rc") == 0 and "--name" in cmd:
+            name = cmd[cmd.index("--name") + 1].removesuffix(".retime")
+            if name not in out or s.get("end", "") >= out[name].get("end", ""):
+                out[name] = s
+    return out, p
+
+
+def retimed_exports(host: str) -> tuple[float | None, str | None, list]:
+    """Σ export wall over the host's selection builds, when the stage log times every one of them."""
+    builds, p = stage_builds(host)
+    arts = selection_artifacts(host)
+    if not arts or not all(a in builds for a in arts):
+        return None, None, []
+    return sum(builds[a]["wall_s"] for a in arts), paths.rel(p), sorted(arts)
+
+
 def historical(ev: dict, hosts, src: str) -> dict:
     costs, pairs = ev.get("costs"), ev["pairs"]
     if not costs:
@@ -94,6 +131,9 @@ def historical(ev: dict, hosts, src: str) -> dict:
         shared = {"kernel tuning (database; B2 and selection builds)": M(sum(c["tuning_s"].values()), src),
                   "final validation (cost choice; held-out grid runs)": M(val, src)}
         exports = M(c.get("exports_s"), srcs, note=c.get("note"))
+        if exports["s"] is None and (rt := retimed_exports(h))[0] is not None:
+            exports = M(rt[0], [rt[1]], note=f"stage log build records of the {len(rt[2])} selection builds "
+                        f"(reusing the tuning database): {', '.join(rt[2])}")
         proposed = {"selection-build exports": exports,
                     "microbenchmarks and profiles": M(c.get("benches_s"), srcs, note=c.get("note")),
                     "selection compute (now, on this machine)": M(sel.get(h), "dlmeval.report.config_cost")}

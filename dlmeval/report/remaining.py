@@ -156,8 +156,11 @@ def reference(s: dict, kinds_json: Path) -> dict:
             missing.append(f"{f['kind']}/{f['rows']}/{int(f.get('segments') or 1)}")
             continue
         tot += f["count"] * c
+    # whether each used kind's reference time was taken with CUDA-graph replay: kind_bench's per-kind `graph` flag,
+    # unless the kind also has a no-graph time (`ms_nograph`), which the reference prefers
+    graphed = {n: bool(kinds[n].get("graph")) and not kinds[n].get("ms_nograph") for n in sorted(set(used.values()))}
     return {"reference_ms": tot if not missing else None, "missing_kinds": sorted(set(missing)),
-            "kinds_used": dict(sorted(used.items())), "graphs": j.get("graphs"),
+            "kinds_used": dict(sorted(used.items())), "graphed": graphed,
             "source": paths.rel(kinds_json)}
 
 
@@ -193,9 +196,13 @@ def render(rep: dict) -> str:
     for r in rep["rows"]:
         out.append(f"| {NICE.get(r['model'], r['model'])} | {r['preset']} | {r['config']} | "
                    f"{r['forwards_per_request']:.1f} | {f(r['bounds']['documented_weight_ms'])} | "
-                   f"{f(r['bounds']['calibrated_estimate_ms'])} | {f((r.get('reference') or {}).get('reference_ms'))} | "
+                   f"{f(r['bounds']['calibrated_estimate_ms'])} | {f((r.get('reference') or {}).get('reference_ms'))}"
+                   f"{'†' if any(((r.get('reference') or {}).get('graphed') or {}).values()) else ''} | "
                    f"{f(r['actual_ms'])} | {f(r.get('above_reference_not_attributed_ms'))} | "
                    f"{'–' if r['peak_gib'] is None else format(r['peak_gib'], '.2f')} |")
+    if any(any(((r.get("reference") or {}).get("graphed") or {}).values()) for r in rep["rows"]):
+        out += ["", "† Some kinds' reference times were taken with CUDA-graph replay (`reference.graphed` in "
+                "remaining.json): kind_bench had no no-graph time for them."]
     out += ["", "## Actual time by category (ms per request)", "",
             "| model | preset | config | " + " | ".join(CATEGORIES) + " | sum | request wall |",
             "|---|---|---|" + "---|" * (len(CATEGORIES) + 2)]
