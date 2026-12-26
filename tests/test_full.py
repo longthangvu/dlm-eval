@@ -60,6 +60,14 @@ def test_profile_dedupes_the_same_executable(out):
     assert len(same) == 1 and same[0].done and not same[0].cmds
 
 
+def test_dry_run_counts_a_step_two_items_list_once(out, capsys):
+    """Items 4k and 6k both list Fast-dLLM v2's selection kind_bench (one output file): the dry run counts it once."""
+    full.main(["orin", "--dry-run", "--model", "fast_dllm_v2", "--item", "4k", "--item", "6k"])
+    text = capsys.readouterr().out
+    assert "[steps] kind_bench fast_dllm_v2 sel_ng: listed under item 4k" in text
+    assert sum(ln.startswith("[steps] kind_bench fast_dllm_v2 sel_ng:") for ln in text.splitlines()) == 2
+
+
 def test_e34_items_use_the_variant_tags(out):
     item = next(it for it in full.items() if it["id"] == "8s")
     got = full.expand(item, "ws")

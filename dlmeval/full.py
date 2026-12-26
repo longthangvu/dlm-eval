@@ -138,6 +138,7 @@ def main(argv=None) -> int:
     if bad := set(a.item) - known:
         raise SystemExit(f"unknown items {sorted(bad)}; configs/runs.toml has {sorted(known)}")
     failed, total, left = [], 0, 0
+    listed: dict = {}  # (label, output) -> the item that listed the step first (4k and 6k share a kind_bench step)
     for it in items():
         if a.preset not in it["hosts"] or (a.item and it["id"] not in a.item):
             continue
@@ -151,6 +152,10 @@ def main(argv=None) -> int:
                 print("   ", line)
         hold = bool(it.get("needs")) or (bool(it.get("when")) and it["id"] not in a.item)
         for s in sts:
+            if (s.label, s.out) in listed:
+                print(f"[steps] {s.label}: listed under item {listed[s.label, s.out]}")
+                continue
+            listed[s.label, s.out] = it["id"]
             total += 1
             if hold and not a.dry_run:
                 left += not s.done
