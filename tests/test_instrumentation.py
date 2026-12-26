@@ -250,6 +250,17 @@ def test_task_dir_skips_instrumented_runs(tmp_path):
     assert task_dir(tmp_path, "gsm8k") == plain  # the newer run is instrumented: not chosen
 
 
+def test_task_dir_skips_repeat_runs(tmp_path):
+    """Item 13's repeats (manifest repeat = 1) measure drift; the first session's run stays the configuration's run."""
+    from dlmeval.report.accuracy import repeated, task_dir
+
+    first = _run(tmp_path, "20261219T000000.aaaaaa", "guesses=3", docs=50)
+    again = _run(tmp_path, "20261225T000000.bbbbbb", "guesses=3", docs=50)
+    (again / "manifest.json").write_text(json.dumps({"runner_args": "guesses=3", "repeat": 1}))
+    assert repeated(again) and not repeated(first)
+    assert task_dir(tmp_path, "gsm8k") == first
+
+
 def test_instrumentation_report(tmp_path, monkeypatch):
     from dlmeval.report import instrumentation as I
     from dlmeval.run.records import GenerationResult, Recorder

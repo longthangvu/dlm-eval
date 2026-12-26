@@ -66,9 +66,16 @@ def task_dir(root, task: str) -> Path | None:
         return sorted(hits, key=lambda p: -_documents(p.name))[0]
     ids = sorted((p for p in root.glob("*.*.*.*.*.*") if p.is_dir() and _is_task(p.name.split(".")[3], task)
                   and (p / "done.json").is_file() and json.loads((p / "done.json").read_text()).get("ok")
-                  and not instrumented(p)),
+                  and not instrumented(p) and not repeated(p)),
                  key=lambda p: (_documents(p.name.split(".")[3]), p.name.split(".")[4]))
     return ids[-1] if ids else None
+
+
+def repeated(run: Path) -> bool:
+    """A protocol repeat (item 13: manifest `repeat` > 0), run in a later session to measure drift. It is never a
+    configuration's run here: the first session's run stays the one reported; the repeats are read by path."""
+    mf = run / "manifest.json"
+    return mf.is_file() and int(json.loads(mf.read_text()).get("repeat", 0) or 0) > 0
 
 
 def instrumented(run: Path) -> bool:

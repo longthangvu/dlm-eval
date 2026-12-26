@@ -48,7 +48,7 @@ from dlmeval import configs, full, paths, protocol, steps
 from dlmeval.port import get as get_port
 from dlmeval.report import prov
 from dlmeval.report import runs as R
-from dlmeval.report.accuracy import instrumented, task_dir
+from dlmeval.report.accuracy import instrumented, repeated, task_dir
 
 HOSTS = ("ws", "orin", "m4")
 HEADLINE = ("B0", "B1", "B2", "c0", "B3", "B4")
@@ -152,7 +152,7 @@ class Equivalence:
                 continue
             root = paths.out_for(preset) / model / preset / config
             for run in sorted(root.glob("*.*.*.*.*.*"), reverse=True) if root.is_dir() else []:
-                if not (run / "done.json").is_file() or instrumented(run) or not (run / "lm_eval_requests.jsonl").is_file():
+                if not (run / "done.json").is_file() or instrumented(run) or repeated(run) or not (run / "lm_eval_requests.jsonl").is_file():
                     continue
                 task = run.name.split(".")[3].rsplit("_", 1)[0]
                 ref = historical(model, preset, config, task)
