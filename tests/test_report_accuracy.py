@@ -174,6 +174,52 @@ def test_report_latency_pairs_and_drops(tmp_path):
     assert {r["config"]: r["n"] for r in rep["rows"]} == {"hf": 2, "tir": 2}
 
 
+def _task_run(tmp: Path, name: str, task: str, walls, prompts=None, responses=None, nfe=5, compiled=frozenset()):
+    d = tmp / name / f"{task}_50"
+    d.mkdir(parents=True)
+    with (d / "lm_eval_requests.jsonl").open("w") as f:
+        for i, w in enumerate(walls):
+            f.write(json.dumps({"request_id": str(i), "prompt": (prompts or {}).get(i, f"{task}{i}"),
+                                "response": (responses or {}).get(i, "r"), "generated_tokens": 10, "latency_s": w,
+                                "backend_metrics": {"nfe": nfe, "dynamo_graphs_compiled": int(i in compiled)}}) + "\n")
+
+
+def test_report_latency_b1_identical_per_forward_and_groups(tmp_path):
+    from dlmeval.report import latency as L
+
+    # gsm8k: tc compiled on request 2 (steady drops it, observed keeps it); c differs from tir on request 1
+    _task_run(tmp_path, "hf", "gsm8k", [9, 4, 4, 4])
+    _task_run(tmp_path, "tir", "gsm8k", [9, 2, 2, 2])
+    _task_run(tmp_path, "tc", "gsm8k", [30, 4, 40, 4], compiled={2})
+    _task_run(tmp_path, "c", "gsm8k", [9, 1, 1, 1], responses={1: "x"}, nfe=10)
+    # humaneval_plus repeats humaneval's prompts: folded, counted once; mbpp_plus shares request 1's prompt with mbpp
+    for t, tir_w in (("humaneval", 2), ("humaneval_plus", 2), ("mbpp", 2), ("mbpp_plus", 8)):
+        prompts = {i: f"humaneval{i}" for i in range(4)} if t == "humaneval_plus" else {1: "mbpp1"} if t == "mbpp_plus" else None
+        for c, w in (("hf", 4), ("tir", tir_w), ("tc", 4), ("c", 1)):
+            _task_run(tmp_path, c, t, [9] + [w] * 3, prompts=prompts)
+    tasks = ["gsm8k", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus"]
+    rep = L.build({"m": {c: tmp_path / c for c in ("hf", "tir", "tc", "c")}}, tasks, None)
+    by = {(r["task"], r["config"]): r for r in rep["rows"]}
+    tc = by[("gsm8k", "tc")]
+    assert tc["n"] == 2 and tc["excluded"]["compile"] == ["2"]
+    assert tc["b1"] == {"request0_s": 30, "compiled": 1, "observed_n": 3, "observed_mean_wall_s": 16.0,
+                        "observed_vs_hf": 4.0, "observed_vs_tir": 8.0}
+    c = by[("gsm8k", "c")]
+    assert c["identical"]["n"] == 1 and c["identical"]["ratio"] == pytest.approx(0.5)  # request 3 only
+    assert c["per_forward_vs_tir"] == pytest.approx(0.25) and c["gen_vs_tir"] == pytest.approx(1.0)
+    assert c["ci_tir"] == [pytest.approx(0.5), pytest.approx(0.5)]
+    pooled = {(p["config"], p["ratio"], p["scope"]): p for p in rep["pooled"]}
+    g = pooled[("tir", "vs_hf", "groups")]
+    # groups: gsm8k (0.5; tc compiled on request 2), humaneval (0.5, its plus copy dropped), mbpp (mbpp 3 requests at 2 + mbpp_plus 2 at 8 vs 4)
+    assert g["units"] == ["gsm8k", "humaneval", "mbpp"] and g["requests"] == 2 + 3 + 5
+    assert g["geomean"] == pytest.approx((0.5 * 0.5 * (22 / 20)) ** (1 / 3))
+    t = pooled[("tir", "vs_hf", "tasks")]
+    assert len(t["units"]) == 5 and t["geomean"] == pytest.approx((0.5 ** 4 * 2) ** (1 / 5))
+    assert g["ci"][0] <= g["geomean"] <= g["ci"][1]
+    md = L.tables(rep)
+    assert "## C. Against tir" in md and "## D. torch.compile" in md
+
+
 def test_report_latency_refuses_missing_run_root(tmp_path):
     from dlmeval.report import latency as report_latency
     (tmp_path / "hf").mkdir()

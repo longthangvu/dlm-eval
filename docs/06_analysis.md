@@ -13,12 +13,12 @@ earlier output.
 
 | report | module | what it shows |
 |---|---|---|
-| `latency_<preset>` | `dlmeval.report.latency` | paired request latency of B0, B1, B2, c0, B3 and B4 per model and task (request 0 and requests that compiled a graph are dropped) |
+| `latency_<preset>` | `dlmeval.report.latency` | paired request latency of B0, B1, B2, c0, B3 and B4 per model and task (request 0 and requests that compiled a graph are dropped), with 95% paired-bootstrap intervals; generated lengths; against B2, the identical-output subset and per-forward cost; B1's initial, steady-state and observed latency; geometric means over the protocol's task groups (HumanEval+ folded into HumanEval, MBPP+ counted once on prompts shared with MBPP) and over the 7 tasks |
 | `accuracy` | `dlmeval.report.accuracy` | task accuracy on ws (full sets): B1, B2 and B4 against B0, paired per document |
 | `selector` | `dlmeval.select.evaluate` | each selection mode against the measured grid: oracle, regret, gain over c0 |
 | `config_cost` | `dlmeval.report.config_cost` | what configuring costs: the workflow's stages against exhaustive end-to-end tuning |
-| `instrumentation` | `dlmeval.report.instrumentation` | given run directories, not part of `--all`: an uninstrumented run against sampler-on and instrumented runs of the same requests (output identity, latency overhead), and each run's prefill / decode split and peak memory |
-| `completion` | `dlmeval.report.completion` | given the selector evaluation, not part of `--all`: every cell the final evaluation needs, and its status (`docs/07_full_runs.md`) |
+| `instrumentation` | `dlmeval.report.instrumentation --presets` | item 1's instrumented runs (`<config>@instr`): the prefill / decode split and peak memory per preset, model and config, each run against its headline run (output identity, latency overhead). Given run directories instead (`--ref`, `--cmp`), the Phase 8 check of one run against sampler-on and instrumented runs |
+| `completion` | `dlmeval.report.completion` | from the selector evaluation: every cell the final evaluation needs, and its status (`docs/07_full_runs.md`) |
 | `replay`, `saturation` | `dlmeval.select.replay`, `dlmeval.report.saturation` | E2.1: what wider guessing would buy, replayed offline on the HF loops, against the measured grid |
 | `ablation` | `dlmeval.report.ablation` | E3.1–E3.5: each mechanism's paired net gain over its reference |
 | `ledger_<preset>_<model>`, `remaining` | `dlmeval.profile.analyze`, `.summary`, `dlmeval.report.remaining` | where a request's time goes, and what remains above the reference kernels (this page, below) |

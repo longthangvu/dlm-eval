@@ -290,6 +290,40 @@ def test_instrumentation_report(tmp_path, monkeypatch):
     assert (tmp_path / "rep" / "provenance.json").is_file()
 
 
+def test_instrumentation_grid(tmp_path, monkeypatch):
+    """--presets: each <config>@instr run against the config's headline run, pooled per preset, model and config."""
+    from dlmeval.report import instrumentation as I
+    from dlmeval.run.records import GenerationResult, Recorder
+
+    out = tmp_path / "out"
+    monkeypatch.setenv("DLMEVAL_OUT", str(out))
+    monkeypatch.delenv("DLMEVAL_HISTORY", raising=False)  # headline runs from this test only
+    monkeypatch.setattr(I.configs, "MODELS", ("sdar",))
+    monkeypatch.setattr(I, "CONFIGS", ("B4",))
+
+    def run(config, stamp, scale, metrics):
+        d = out / "sdar" / "ws" / config / f"sdar.ws.{config}.gsm8k_6.{stamp}"
+        rec = Recorder("m", "bare")
+        for i in range(6):
+            rec.add(i, GenerationResult(f"p{i}", f"r{i}", 3, 10, 16, 1.0 * scale, dict(metrics)))
+        rec.write(d, "lm_eval")
+        (d / "manifest.json").write_text(json.dumps({"runner_args": "instrumented=1" if "@" in config else ""}))
+        (d / "done.json").write_text(json.dumps({"ok": True}))
+
+    run("B4", "20261222T000000.aaaaaa", 1.0, {})
+    run("B4@instr", "20261223T000000.bbbbbb", 1.02, {"prefill_latency_s": 0.1, "prefill_forwards": 1,
+                                                    "peak_mem_above_baseline_bytes": 3 << 30,
+                                                    "peak_mem_counter": "nvml_used", "peak_mem_scope": "device"})
+    assert I.main(["--presets", "ws", "--out", str(tmp_path / "rep")]) == 0
+    rep = json.loads((tmp_path / "rep" / "instrumentation.json").read_text())
+    (row,), (pool,) = rep["rows"], rep["pooled"]
+    assert row["task"] == "gsm8k" and row["vs_headline"]["identical"] == 5
+    assert row["vs_headline"]["latency_overhead"]["delta"] == pytest.approx(0.02)
+    assert pool["requests"] == 5 and pool["prefill"]["share"] == pytest.approx(0.1 / 1.02)
+    assert pool["prefill"]["decode_tokens_per_s"] == pytest.approx(10 / 0.92)
+    assert pool["memory"]["max_gib"] == 3.0
+
+
 def test_gpu_devfreq_found_on_both_l4t_layouts(tmp_path, monkeypatch):
     """L4T 36 moved the GPU's devfreq node under bus@0 (orin); envrecord finds either layout."""
     from dlmeval import envrecord

@@ -10,6 +10,9 @@ inputs is skipped with the reason (index.json lists what ran, what was skipped a
   selector           dlmeval.select.evaluate (modes, oracle, regret; its cost section where the development logs
                      are, <DLMEVAL_HISTORY>/../logs)
   config_cost        dlmeval.report.config_cost on the selector evaluation and the run records
+  completion         dlmeval.report.completion on the selector evaluation: the completion matrix (protocol 1.0)
+  instrumentation    dlmeval.report.instrumentation --presets: item 1's instrumented runs, the prefill / decode split
+                     and peak memory per preset, model and config, against the headline runs
   replay, saturation dlmeval.select.replay at d = 0..6 with --max-useful over each model's 2048-token HF logs
                      (<HISTORY>/loop/<m>/*_2048 and <OUT>/loops/<m>/*_2048), then dlmeval.report.saturation
   ablation           dlmeval.report.ablation
@@ -38,7 +41,8 @@ from dlmeval.report import runs as R
 PY = sys.executable
 PRESETS = ("ws", "orin", "m4")
 NAMES = {"B0": "hf", "B1": "tc", "B2": "tir", "c0": "c0", "B3": "B3", "B4": "B4"}
-REPORTS = ("latency", "accuracy", "selector", "config_cost", "saturation", "ablation", "remaining", "principles")
+REPORTS = ("latency", "accuracy", "selector", "config_cost", "completion", "instrumentation", "saturation", "ablation",
+           "remaining", "principles")
 
 
 class Plan:
@@ -218,10 +222,16 @@ def main(argv=None) -> int:
             latency(plan, pr)
     if "accuracy" in only:
         accuracy(plan)
-    ev = selector(plan) if only & {"selector", "config_cost"} else None
+    ev = selector(plan) if only & {"selector", "config_cost", "completion"} else None
     if "config_cost" in only and ev is not None and (a.dry_run or ev.is_file()):
         plan.run("config_cost", [PY, "-m", "dlmeval.report.config_cost", "--eval", str(ev), "--hosts", *a.presets,
                                  "--out", str(root / "config_cost")])
+    if "completion" in only and ev is not None and (a.dry_run or ev.is_file()):
+        plan.run("completion", [PY, "-m", "dlmeval.report.completion", "--eval", str(ev), "--hosts", *a.presets,
+                                "--out", str(root / "completion")])
+    if "instrumentation" in only:
+        plan.run("instrumentation", [PY, "-m", "dlmeval.report.instrumentation", "--presets", *a.presets,
+                                     "--out", str(root / "instrumentation")])
     if "saturation" in only:
         saturation(plan)
     if "ablation" in only:
