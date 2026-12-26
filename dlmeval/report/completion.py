@@ -44,7 +44,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from dlmeval import configs, full, paths, protocol
+from dlmeval import configs, full, paths, protocol, steps
 from dlmeval.port import get as get_port
 from dlmeval.report import prov
 from dlmeval.report import runs as R
@@ -282,7 +282,7 @@ def _scheduler(hosts) -> dict:
             if p not in hosts:
                 continue
             for m in it.get("models", configs.MODELS):
-                for c in it.get("configs", []):
+                for c in full.item_configs(it, p, m):
                     for t in tasks:
                         out.setdefault((m, p, c, t, it.get("n")), it["id"])
     return out
@@ -408,27 +408,59 @@ def specialized(hosts) -> list[dict]:
             for p in hosts]
 
 
+REPEAT_ITEM = "13"  # configs/runs.toml: the protocol's repeats (5r is a drift repeat inside one session, not this)
+
+
+def repeat_item() -> dict | None:
+    """The runs.toml item that runs the protocol's repeats."""
+    return next((it for it in full.items() if it["id"] == REPEAT_ITEM), None)
+
+
+def repeat_cells(reps: list[dict], hosts) -> list[dict]:
+    """One row per repeat cell (B4 and the cell it was compared with): complete once the repeat item's runs of it are
+    done. A cell the item does not list, or a cell it lists that is no repeat, is unassigned."""
+    it, rows, seen = repeat_item(), [], set()
+    point = "gsm8k+humaneval ids 0-49"
+    for r in reps:
+        if not r["repeat"]:
+            continue
+        for cell, why in (("B4", f"B4 ({r['b4']}) was decided by {r['margin']:+.1%}"),
+                          (r["cell_config"], f"compared with B4 as {r['compared']}: {r['margin']:+.1%}")):
+            key = (r["host"], r["model"], cell)
+            if key in seen:
+                continue
+            seen.add(key)
+            if cell not in configs.names(r["model"], r["host"]):
+                rows.append(_cell("repeats", r["model"], r["host"], cell, point, "latency", status="unassigned",
+                                  reuse_failed=[f"{cell} is not a configuration of {r['host']}"]))
+                continue
+            if it is None or cell not in full.item_configs(it, r["host"], r["model"]):
+                rows.append(_cell("repeats", r["model"], r["host"], cell, point, "latency", status="unassigned",
+                                  reuse_failed=["configs/runs.toml's repeat item does not list this cell"]))
+                continue
+            sts = steps.suite(r["model"], r["host"], cell, it["tasks"], it.get("n"), it.get("args", ""), it["repeat"])
+            done = all(s.done for s in sts)
+            rows.append(_cell("repeats", r["model"], r["host"], cell, point, "latency",
+                              status="complete" if done else "scheduled", item=it["id"], detail=why,
+                              **({"run": paths.rel(sts[0].out)} if done else {})))
+    for p in (it["hosts"] if it else []):
+        if p not in hosts:
+            continue
+        for m in configs.MODELS:
+            for cell in full.item_configs(it, p, m):
+                if (p, m, cell) not in seen:
+                    rows.append(_cell("repeats", m, p, cell, point, "latency", status="unassigned",
+                                      reuse_failed=["listed by configs/runs.toml's repeat item, but no repeat"]))
+    return rows
+
+
 def build(ev: dict, hosts) -> dict:
     eq = Equivalence()
     reuse = Reuse(eq)
     sched = _scheduler(hosts)
     rows = headline_cells(hosts, reuse, sched) + item_cells(hosts) + specialized(hosts)
     reps = repeats(ev, hosts)
-    seen = set()
-    for r in reps:
-        if not r["repeat"]:
-            continue
-        for cell, why in (("B4", f"B4 ({r['b4']}) was decided by {r['margin']:+.1%}"),
-                          (r["cell_config"], f"compared with B4 as {r['compared']}: {r['margin']:+.1%}")):
-            if (r["host"], r["model"], cell) in seen:
-                continue
-            seen.add((r["host"], r["model"], cell))
-            if cell not in configs.names(r["model"], r["host"]):
-                rows.append(_cell("repeats", r["model"], r["host"], cell, "gsm8k+humaneval ids 0-49", "latency",
-                                  status="unassigned", reuse_failed=[f"{cell} is not a configuration of {r['host']}"]))
-                continue
-            rows.append(_cell("repeats", r["model"], r["host"], cell, "gsm8k+humaneval ids 0-49", "latency",
-                              status="scheduled", item="13", detail=why))
+    rows += repeat_cells(reps, hosts)
     equiv = [{"preset": p, "model": m, "kind": k, **eq.check(m, p, k)} for p in hosts for m in configs.MODELS
              for k in ("hf", "compile", "bare")]
     counts = Counter(r["status"] for r in rows)

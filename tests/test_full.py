@@ -46,6 +46,12 @@ def test_every_item_expands_on_its_hosts(out, preset):
             continue
         assert got, f"item {it['id']} has no steps on {preset}"
         models = it.get("models", configs.MODELS)
+        if isinstance(it.get("configs"), dict):  # a table per preset and model: every cell must run there
+            for p, per in it["configs"].items():
+                assert p in it["hosts"], (it["id"], p)
+                for m, cs in per.items():
+                    assert m in configs.MODELS and all(full._applies(m, p, c) for c in cs), (it["id"], p, m, cs)
+            continue
         for c in it.get("configs", []):  # some configurations exist on CUDA only (chain_fix1: cuBLAS)
             assert any(full._applies(m, p, c) for m in models for p in it["hosts"]), (it["id"], c)
         for b in full._per_preset(it.get("builds", []), preset):
@@ -204,3 +210,15 @@ def test_history_base_on_a_device(tmp_path, monkeypatch):
     assert runs.history_base("sdar", "orin") == tmp_path / "sdar/orin"
     (tmp_path / "orin/sdar/orin").mkdir(parents=True)
     assert runs.history_base("sdar", "orin") == tmp_path / "orin/sdar/orin"
+
+
+def test_repeat_item_runs_b4_and_the_compared_cell(out):
+    """Item 13 runs, per preset, only the models whose B4 was decided by under the margin: B4 and the compared cell.
+    m4: SDAR only (Nemotron and Fast-dLLM v2 were decided by 19.5% and 6.9%)."""
+    item = next(it for it in full.items() if it["id"] == "13")
+    got = full.expand(item, "m4")
+    assert {s.label.split()[2] for s in got} == {"B4", "grid_pl_d3"}
+    assert {s.label.split()[1] for s in got} == {"sdar"} and len(got) == 4
+    assert all("repeat=1" in s.label for s in got)
+    assert len(full.expand(item, "orin")) == len(full.expand(item, "ws")) == 12
+    assert full.item_configs(item, "m4", "nemotron_diffusion") == []

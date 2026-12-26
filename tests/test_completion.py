@@ -151,3 +151,31 @@ def test_exported_reads_successful_build_stages(tmp_path, monkeypatch):
     (tmp_path / "stages" / "ws.jsonl").write_text("\n".join(_json.dumps(r) for r in recs) + "\nnot json\n")
     monkeypatch.setattr(_paths, "out_for", lambda preset: tmp_path)
     assert C.exported("ws") == {"a_ok"}
+
+
+def test_repeat_cells_follow_the_repeat_item(tmp_path, monkeypatch):
+    """A repeat cell is complete once the repeat item's runs of it are done, scheduled before; a cell the item lists
+    that the evaluation does not repeat is unassigned (item 13 and the matrix must agree)."""
+    from dlmeval import steps as S
+
+    def cell(t):
+        return {"splits": {"calibration": {"T_ms": t}}, "gate_pass": True}
+
+    ev = {"pairs": [{"host": "ws", "model": "sdar", "c0": "fold=0 d=0 G=block build=twin",
+                     "choices": {"cost": "fold=1 d=2 G=- build=twin"},
+                     "configs": {"fold=1 d=2 G=- build=twin": cell(100), "fold=0 d=0 G=block build=twin": cell(150),
+                                 "fold=1 d=3 G=- build=twin": cell(103)}}]}
+    seen = []
+
+    def suite(m, p, c, tasks, n, args, repeat):
+        seen.append((m, p, c, tuple(tasks), n, repeat))
+        return [S.Step("suite", f"suite {m} {c} {t}", [], tmp_path / c, (m, c) == ("sdar", "B4")) for t in tasks]
+
+    monkeypatch.setattr(C.steps, "suite", suite)
+    rows = {(r["model"], r["config"]): r for r in C.repeat_cells(C.repeats(ev, ("ws",)), ("ws",))}
+    assert rows["sdar", "B4"]["status"] == "complete" and rows["sdar", "B4"]["item"] == "13"
+    assert rows["sdar", "grid_tw_d3_none"]["status"] == "scheduled"
+    assert ("sdar", "ws", "B4", ("gsm8k", "humaneval"), 50, 1) in seen
+    # item 13 lists ws Nemotron and Fast-dLLM v2, which this synthetic evaluation does not repeat
+    assert rows["nemotron_diffusion", "B4"]["status"] == "unassigned"
+    assert rows["fast_dllm_v2", "grid_tw_d1_none"]["status"] == "unassigned"

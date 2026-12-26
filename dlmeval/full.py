@@ -42,6 +42,15 @@ def _per_preset(v, preset: str):
     return v.get(preset, []) if isinstance(v, dict) else v
 
 
+def item_configs(item: dict, preset: str, model: str) -> list[str]:
+    """The configurations an item runs for one model on one preset: a list (every model, where it applies), or a table
+    per preset and model (item 13's repeat cells)."""
+    c = item.get("configs", [])
+    if isinstance(c, dict):
+        return list(c.get(preset, {}).get(model, []))
+    return [x for x in c if _applies(model, preset, x)]
+
+
 def expand(item: dict, preset: str, only=()) -> list[steps.Step]:
     """The steps of one item on `preset` (none if the item doesn't run there); `only`: these models only."""
     if preset not in item["hosts"]:
@@ -50,7 +59,7 @@ def expand(item: dict, preset: str, only=()) -> list[steps.Step]:
     n, args = item.get("n"), item.get("args", "")
     out: list[steps.Step] = []
     for m in models:
-        cfgs = [c for c in item.get("configs", []) if _applies(m, preset, c)]
+        cfgs = item_configs(item, preset, m)
         if kind == "suite":
             tasks = steps.SUITE_TASKS if item.get("tasks") == "all" else item["tasks"]
             for c in cfgs:
@@ -108,7 +117,7 @@ def pairs(item: dict, preset: str) -> list[str]:
     want = item.get("pairs", [])
     tasks = steps.SUITE_TASKS if item.get("tasks") == "all" else tuple(item.get("tasks", ()))
     for m in models:
-        for c in [x for x in item.get("configs", []) if _applies(m, preset, x)] if "self" in want else []:
+        for c in item_configs(item, preset, m) if "self" in want else []:
             lines.append(_pair_line(m, preset, c.partition("@")[0], tasks, item.get("n")))
         for c in (x for x in want if x != "self"):
             if _applies(m, preset, c):

@@ -52,7 +52,7 @@ documents (suite) or of requests after the warm-up (profile, sweep). Ablation ru
 | 10g | all | generation-budget sweep on B2 and B4: 128–2048 new tokens, n = 5, with peak memory |
 | 11 | all | B1's cold compile at 2048 tokens with an empty Inductor cache |
 | 12 | m4 | timed exports (wall, peak RSS, library size) of every m4 build |
-| 13 | all | repeats of B4 and the cell it was compared with, in a later session, where B4 won by under 5% (*when*; the completion matrix names the cells) |
+| 13 | all | repeats of B4 and the cell it was compared with, in a later session, where B4 won by under 5% (*when*; the cells per preset and model are listed in `runs.toml`, and the completion matrix checks them) |
 
 ## The completion matrix
 
@@ -76,7 +76,8 @@ Each cell gets one status:
 
 The matrix exits 1 while any cell is unassigned. Run it before the final runs start, and again after they finish:
 then every cell must be complete, historical-compatible, failed or infeasible. It also names the repeat cells for
-item 13, from the selector evaluation's measured margins.
+item 13, from the selector evaluation's measured margins. Item 13 lists them per preset and model; a repeat cell the
+item omits, or a listed cell that is no repeat, is unassigned. A repeat cell is complete once its runs are done.
 
 ## Disk on ws
 

@@ -279,8 +279,19 @@ id = "13"
 title = "repeats: B4 and the cell it was compared with, gsm8k + humaneval, in a later session"
 hosts = ["ws", "orin", "m4"]
 kind = "suite"
-configs = ["B4"]
 tasks = ["gsm8k", "humaneval"]
 n = 50
 repeat = 1
-when = "B4 decided by a margin under 5% (protocol: repeats); the compared cell is named by the completion matrix"
+when = "B4 decided by a margin under 5% (protocol: repeats); the cells are the completion matrix's repeats"
+# The completion matrix's repeats (report.completion.repeats, from the frozen selector evaluation): per preset and
+# model, B4 and the cell it was compared with. The matrix marks a repeat cell unassigned if this table omits it.
+[run.configs.ws]
+sdar = ["B4", "grid_tw_d3_none"]
+nemotron_diffusion = ["B4", "grid_tw_d1_none"]
+fast_dllm_v2 = ["B4", "grid_tw_d1_none"]
+[run.configs.orin]
+sdar = ["B4", "grid_tw_d1_none"]
+nemotron_diffusion = ["B4", "grid_tw_d1_none"]
+fast_dllm_v2 = ["B4", "grid_tw_d2_block"]
+[run.configs.m4]
+sdar = ["B4", "grid_pl_d3"]
