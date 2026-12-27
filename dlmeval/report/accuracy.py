@@ -12,7 +12,7 @@ accuracy (dlmeval/report/gate.py per_doc; gsm8k boxed-aware), Wilson 95% CI, n, 
 McNemar p against the reference config (raw, and Holm-adjusted over every compiled cell), the share
 of identical responses, the mean wall time per request, a secondary metric from lm-eval's results,
 the artifact's tvm_commit, torch / transformers, and the torch.compile record. Writes
-`accuracy.json` and `tables.md`.
+`accuracy.json`, `tables.md` and `provenance.json` (every run's record files).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import math
 import sys
 from pathlib import Path
 
+from dlmeval.report import prov
 from dlmeval.report.gate import _gsm8k_records, _results_json, _summary, mcnemar_p, per_doc
 
 TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
@@ -261,6 +262,7 @@ def main(argv=None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "accuracy.json").write_text(json.dumps(rep, indent=1) + "\n")
     (a.out / "tables.md").write_text(tables(rep))
+    prov.write(a.out, "dlmeval.report.accuracy", [f for r in rep["rows"] if r.get("run") for f in prov.run_files(r["run"])])
     print(tables(rep))
     return 0
 

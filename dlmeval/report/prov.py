@@ -1,7 +1,7 @@
 """Provenance of a report: what it read and which revision of the report script wrote it.
 
 Every report writes `provenance.json` next to its tables: the script, this repository's commit, the creation time, and
-one entry per input file (path as `dlmeval.paths.rel` gives it, sha256, and `historical` when it lies under
+one entry per input file (path as `dlmeval.paths.rel` gives it, or `repo/...` inside this repository, sha256, and `historical` when it lies under
 DLMEVAL_HISTORY). Run inputs also carry their run id when they sit in a run directory with a manifest.
 """
 
@@ -15,9 +15,20 @@ from pathlib import Path
 from dlmeval import paths, presets
 
 
+def _rel(p: Path) -> str:
+    """paths.rel, and a file of this repository (configs/, data/) relative to it, so no record holds a home path."""
+    rel = paths.rel(p)
+    if rel.startswith("/"):
+        try:
+            return f"repo/{Path(p).resolve().relative_to(paths.REPO)}"
+        except ValueError:
+            pass
+    return rel
+
+
 def source(p: str | Path) -> dict:
     p = Path(p)
-    rel = paths.rel(p)
+    rel = _rel(p)
     out = {"path": rel, "sha256": hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None,
            "historical": rel.startswith("history/")}
     for d in (p, *p.parents):
@@ -38,9 +49,19 @@ def new_dir(d: Path) -> Path:
     return d
 
 
-def write(out: Path, script: str, inputs, **extra) -> dict:
+def run_files(run: str | Path) -> list[Path]:
+    """The record files of one eval run: its requests, slices, manifest, completion marker, summary and lm-eval's
+    results and samples."""
+    run = Path(run)
+    names = ("lm_eval_requests.jsonl", "slices.jsonl", "manifest.json", "done.json", "lm_eval_summary.json")
+    lm = run / "lm_eval_results.json"
+    extra = sorted(lm.rglob("*.json*")) if lm.is_dir() else ([lm] if lm.is_file() else [])
+    return [run / n for n in names if (run / n).is_file()] + extra
+
+
+def write(out: Path, script: str, inputs, name: str = "provenance.json", **extra) -> dict:
     rec = {"script": script, "code_commit": presets.code_commit(),
            "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "inputs": [source(p) for p in sorted({Path(x) for x in inputs})], **extra}
-    (out / "provenance.json").write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
+    (out / name).write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
     return rec

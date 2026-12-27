@@ -9,12 +9,15 @@ inputs is skipped with the reason (index.json lists what ran, what was skipped a
   accuracy           dlmeval.report.accuracy on ws (the full sets): B0 (hf, the reference), B1, B2, B4
   selector           dlmeval.select.evaluate (modes, oracle, regret; its cost section where the development logs
                      are, <DLMEVAL_HISTORY>/../logs)
+  b4check            dlmeval.report.b4check on the selector evaluation: every B4, configured and run, is the frozen choice
   config_cost        dlmeval.report.config_cost on the selector evaluation and the run records
   completion         dlmeval.report.completion on the selector evaluation: the completion matrix (protocol 1.0)
   instrumentation    dlmeval.report.instrumentation --presets: item 1's instrumented runs, the prefill / decode split
                      and peak memory per preset, model and config, against the headline runs
   sweeps             dlmeval.report.sweeps: items 10c / 10g, latency, throughput and peak memory against context and budget
   deploy             dlmeval.report.deploy: export time, peak RSS and size per deployed build, load time, B1's cold start
+  repeats            dlmeval.report.repeats: item 13, each repeat cell's drift between sessions, the deciding margin in
+                     each session, and the temperatures the runs recorded
   replay, saturation dlmeval.select.replay at d = 0..6 with --max-useful over each model's 2048-token HF logs
                      (<HISTORY>/loop/<m>/*_2048 and <OUT>/loops/<m>/*_2048), then dlmeval.report.saturation
   ablation           dlmeval.report.ablation
@@ -22,6 +25,10 @@ inputs is skipped with the reason (index.json lists what ran, what was skipped a
                      else configs/history.toml [peaks]), then dlmeval.profile.summary per model
   remaining          dlmeval.report.remaining over the summaries; the reference kernels are <OUT>/kinds/<p>/<m>_<build>.json
   principles         dlmeval.paper.principles analyze, peaks_check and figures (the analytical figures)
+
+Every report writes provenance.json (dlmeval.report.prov). The steps that find their own inputs (selector, replay_*,
+ledger_*, summary_*, principles*) run through dlmeval.report.traced, which records the files they read: selector/ and
+principles/provenance*.json, replay/<m>_2048.provenance.json, provenance/{ledger,summary}_<p>_<m>.json.
 
 --paper-dir (the workspace paper tree, ../paper): each report's JSON is snapshotted into <paper>/data/ with
 PROVENANCE.tsv (dlmeval.paper.snapshot, name `<report>`); then dlmeval.paper.motivation and dlmeval.paper.hardware
@@ -43,15 +50,20 @@ from dlmeval.report import runs as R
 PY = sys.executable
 PRESETS = ("ws", "orin", "m4")
 NAMES = {"B0": "hf", "B1": "tc", "B2": "tir", "c0": "c0", "B3": "B3", "B4": "B4"}
-REPORTS = ("latency", "accuracy", "selector", "config_cost", "completion", "instrumentation", "sweeps", "deploy",
-           "saturation", "ablation", "remaining", "principles")
+REPORTS = ("latency", "accuracy", "selector", "b4check", "config_cost", "completion", "instrumentation", "sweeps", "deploy",
+           "repeats", "saturation", "ablation", "remaining", "principles")
 
 
 class Plan:
     def __init__(self, root: Path, dry: bool):
         self.root, self.dry, self.index = root, dry, {"ran": [], "skipped": [], "failed": []}
 
-    def run(self, name: str, cmd: list[str]) -> bool:
+    def run(self, name: str, cmd: list[str], prov: Path | None = None) -> bool:
+        """Run one step; with `prov`, through dlmeval.report.traced, which writes that provenance file from the
+        files the step read (for modules that find their own inputs)."""
+        if prov is not None:
+            assert cmd[:2] == [PY, "-m"], cmd
+            cmd = [PY, "-m", "dlmeval.report.traced", "--prov", str(prov), "--", *cmd[2:]]
         print(f"[all] {name}: {' '.join(cmd)}", flush=True)
         if self.dry:
             self.index["ran"].append({"name": name, "cmd": cmd, "rc": None})
@@ -92,7 +104,7 @@ def selector(plan: Plan) -> Path:
     h = paths.history()
     logs = h.parent if h is not None and (h.parent / "logs").is_dir() else None
     plan.run("selector", [PY, "-m", "dlmeval.select.evaluate", *(["--logs", str(logs)] if logs else []),
-                          "--out", str(out)])
+                          "--out", str(out)], prov=out / "provenance.json")
     return out / "eval.json"
 
 
@@ -110,7 +122,8 @@ def saturation(plan: Plan) -> None:
         if not plan.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
         if plan.run(f"replay_{m}", [PY, "-m", "dlmeval.select.replay", m, *[x for p in logs for x in ("--log", str(p))],
-                                    "--guesses", "0", "1", "2", "3", "4", "5", "6", "--max-useful", "--out", str(out)]):
+                                    "--guesses", "0", "1", "2", "3", "4", "5", "6", "--max-useful", "--out", str(out)],
+                    prov=out.with_suffix(".provenance.json")):
             replays.append(out)
     if not replays:
         return plan.skip("saturation", "no replays")
@@ -148,11 +161,13 @@ def ledgers(plan: Plan, presets_: list[str]) -> list[Path]:
             an = plan.root / f"ledger_{p}_{m}"
             pk = peaks_file(p)
             if not plan.run(f"ledger_{p}_{m}", [PY, "-m", "dlmeval.profile.analyze", *map(str, dirs), "--host", p,
-                                                *(["--peaks", str(pk)] if pk else []), "--out", str(an)]):
+                                                *(["--peaks", str(pk)] if pk else []), "--out", str(an)],
+                            prov=plan.root / "provenance" / f"ledger_{p}_{m}.json"):
                 continue
             sm = plan.root / f"summary_{p}_{m}"
             if plan.run(f"summary_{p}_{m}", [PY, "-m", "dlmeval.profile.summary", str(an), "--preset", p,
-                                             "--root", str(root), "--out", str(sm)]):
+                                             "--root", str(root), "--out", str(sm)],
+                        prov=plan.root / "provenance" / f"summary_{p}_{m}.json"):
                 out.append(sm)
     return out
 
@@ -184,17 +199,21 @@ def remaining(plan: Plan, summaries: list[Path]) -> None:
 
 def principles(plan: Plan, paper: Path | None) -> None:
     out = plan.root / "principles"
-    if plan.run("principles", [PY, "-m", "dlmeval.paper.principles.analyze", "--out", str(out)]):
-        plan.run("principles_peaks", [PY, "-m", "dlmeval.paper.principles.peaks_check", "--out", str(out)])
+    if plan.run("principles", [PY, "-m", "dlmeval.paper.principles.analyze", "--out", str(out)],
+                prov=out / "provenance.json"):
+        plan.run("principles_peaks", [PY, "-m", "dlmeval.paper.principles.peaks_check", "--out", str(out)],
+                 prov=out / "provenance_peaks_check.json")
         plan.run("principles_figures", [PY, "-m", "dlmeval.paper.principles.figures", "--out", str(out),
-                                        *(["--figures", str(paper / "figures")] if paper else [])])
+                                        *(["--figures", str(paper / "figures")] if paper else [])],
+                 prov=out / "provenance_figures.json")
 
 
 def paper_outputs(plan: Plan, paper: Path) -> None:
     tvm = presets.provenance()["tvm_commit"]
     for d in sorted(plan.root.iterdir()) if not plan.dry else []:
         for j in sorted(d.glob("*.json")) if d.is_dir() else []:
-            if j.name in ("provenance.json", "per_doc.json") or d.name.startswith(("ledger_", "summary_", "replay")):
+            if (j.name.startswith("provenance") or j.name == "per_doc.json"
+                    or d.name.startswith(("ledger_", "summary_", "replay", "provenance"))):
                 continue
             plan.run(f"snapshot_{d.name}", [PY, "-m", "dlmeval.paper.snapshot", "--paper-dir", str(paper), str(j),
                                             f"{d.name}_{j.stem}" if j.stem != d.name else d.name,
@@ -224,7 +243,10 @@ def main(argv=None) -> int:
             latency(plan, pr)
     if "accuracy" in only:
         accuracy(plan)
-    ev = selector(plan) if only & {"selector", "config_cost", "completion"} else None
+    ev = selector(plan) if only & {"selector", "b4check", "config_cost", "completion"} else None
+    if "b4check" in only and ev is not None and (a.dry_run or ev.is_file()):
+        plan.run("b4check", [PY, "-m", "dlmeval.report.b4check", "--eval", str(ev), "--hosts", *a.presets,
+                             "--out", str(root / "b4check")])
     if "config_cost" in only and ev is not None and (a.dry_run or ev.is_file()):
         plan.run("config_cost", [PY, "-m", "dlmeval.report.config_cost", "--eval", str(ev), "--hosts", *a.presets,
                                  "--out", str(root / "config_cost")])
@@ -234,7 +256,7 @@ def main(argv=None) -> int:
     if "instrumentation" in only:
         plan.run("instrumentation", [PY, "-m", "dlmeval.report.instrumentation", "--presets", *a.presets,
                                      "--out", str(root / "instrumentation")])
-    for name in ("sweeps", "deploy"):
+    for name in ("sweeps", "deploy", "repeats"):
         if name in only:
             plan.run(name, [PY, "-m", f"dlmeval.report.{name}", "--presets", *a.presets, "--out", str(root / name)])
     if "saturation" in only:

@@ -22,6 +22,10 @@ The traces and the replay ran once, on ws, for all hosts; they are listed under 
 Selection-build exports the selector logs did not time (m4) are taken from the stage log's `build` records of those
 artifacts (item 12 retimes every m4 build; `<name>.retime` is `<name>`), the newest successful record of each.
 
+Microbenchmarks and profiles: one timed total (ws, orin), or where the selector logs timed only some of them (m4)
+its parts: the policy profile (timed), the kind microbenchmarks (an estimate from configs/cost_estimates.toml, which
+says how it was derived) and the host-overhead count (not timed).
+
 Every value carries a status: `measured` (timed), `not timed` (shown as –) or `estimate` (derived; never presented as
 measured). On orin and m4 the grid was not exhaustive: the exhaustive column is the grid that was run, and says so.
 
@@ -38,6 +42,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import tomllib
 from pathlib import Path
 
 from dlmeval import configs, paths
@@ -116,6 +121,28 @@ def retimed_exports(host: str) -> tuple[float | None, str | None, list]:
     return sum(builds[a]["wall_s"] for a in arts), paths.rel(p), sorted(arts)
 
 
+ESTIMATES = paths.REPO / "configs" / "cost_estimates.toml"
+
+
+def estimate(host: str, part: str) -> dict:
+    """An untimed part's after-the-fact estimate from configs/cost_estimates.toml, or `not timed`."""
+    e = (tomllib.loads(ESTIMATES.read_text(encoding="utf-8")) if ESTIMATES.is_file() else {}).get(host, {}).get(part)
+    if not e:
+        return M(None, None)
+    return M(e["s"], [f"repo/{ESTIMATES.relative_to(paths.REPO)}", *e.get("source", [])], status="estimate",
+             note=e.get("method"))
+
+
+def benches(host: str, c: dict, srcs: list) -> dict:
+    """The microbenchmarks and profiles: one timed total, or (m4) its parts, each timed, estimated or not timed."""
+    if c.get("benches_s") is not None or c.get("policy_s") is None:
+        return {"microbenchmarks and profiles": M(c.get("benches_s"), srcs, note=c.get("note"))}
+    return {"policy profile": M(c["policy_s"], srcs),
+            "kind microbenchmarks (selection builds)": M(c["kinds_s"], srcs) if c.get("kinds_s") is not None
+            else estimate(host, "kind_benches"),
+            "host-overhead count": M(c.get("hostcount_s"), srcs)}
+
+
 def historical(ev: dict, hosts, src: str) -> dict:
     costs, pairs = ev.get("costs"), ev["pairs"]
     if not costs:
@@ -135,7 +162,7 @@ def historical(ev: dict, hosts, src: str) -> dict:
             exports = M(rt[0], [rt[1]], note=f"stage log build records of the {len(rt[2])} selection builds "
                         f"(reusing the tuning database): {', '.join(rt[2])}")
         proposed = {"selection-build exports": exports,
-                    "microbenchmarks and profiles": M(c.get("benches_s"), srcs, note=c.get("note")),
+                    **benches(h, c, srcs),
                     "selection compute (now, on this machine)": M(sel.get(h), "dlmeval.report.config_cost")}
         if h == "ws":
             sh = costs["shared"]
@@ -252,8 +279,10 @@ def render(rep: dict) -> str:
                 out.append(f"| {k} | " + " | ".join(cells) + " |")
         tot = {c: sum(x["s"] for x in v[c].values() if x["s"] is not None) for c in ("proposed", "exhaustive")}
         gaps = {c: [k for k, x in v[c].items() if x["s"] is None] for c in ("proposed", "exhaustive")}
-        out.append("| **additional total** (timed parts) | | "
-                   + " | ".join(f"{tot[c] / 60:.1f} min" + (f" + not timed: {', '.join(gaps[c])}" if gaps[c] else "")
+        est = {c: any(x["status"] == "estimate" for x in v[c].values()) for c in ("proposed", "exhaustive")}
+        out.append("| **additional total** (timed and estimated parts) | | "
+                   + " | ".join(f"{tot[c] / 60:.1f} min" + (" (incl. estimates)" if est[c] else "")
+                                + (f" + not timed: {', '.join(gaps[c])}" if gaps[c] else "")
                                 for c in ("proposed", "exhaustive")) + " |")
         out += ["", f"Grid candidates run end to end: {v['grid_candidates']}.", ""]
     out += ["## Final selection regret (held-out tasks)", "",

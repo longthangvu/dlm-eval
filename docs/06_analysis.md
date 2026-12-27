@@ -16,15 +16,25 @@ earlier output.
 | `latency_<preset>` | `dlmeval.report.latency` | paired request latency of B0, B1, B2, c0, B3 and B4 per model and task (request 0 and requests that compiled a graph are dropped), with 95% paired-bootstrap intervals; generated lengths; against B2, the identical-output subset and per-forward cost; B1's initial, steady-state and observed latency; geometric means over the protocol's task groups (HumanEval+ folded into HumanEval, MBPP+ counted once on prompts shared with MBPP) and over the 7 tasks |
 | `accuracy` | `dlmeval.report.accuracy` | task accuracy on ws (full sets): B1, B2 and B4 against B0, paired per document |
 | `selector` | `dlmeval.select.evaluate` | each selection mode against the measured grid: oracle, regret, gain over c0 |
+| `b4check` | `dlmeval.report.b4check` | per preset and model: the configured B4 is the grid cell of the frozen `cost` choice, and every run the tables report for B4 ran it (fails otherwise) |
 | `config_cost` | `dlmeval.report.config_cost` | what configuring costs: the workflow's stages against exhaustive end-to-end tuning |
 | `instrumentation` | `dlmeval.report.instrumentation --presets` | item 1's instrumented runs (`<config>@instr`): the prefill / decode split and peak memory per preset, model and config, each run against its headline run (output identity, latency overhead). Given run directories instead (`--ref`, `--cmp`), the Phase 8 check of one run against sampler-on and instrumented runs |
 | `completion` | `dlmeval.report.completion` | from the selector evaluation: every cell the final evaluation needs, and its status (`docs/07_full_runs.md`) |
 | `sweeps` | `dlmeval.report.sweeps` | items 10c and 10g: latency, throughput and peak memory of B2 and B4 as the prompt (256–4096) or the generation budget (128–2048) grows, with each host's limits (`kv_cap`, out of memory) |
 | `deploy` | `dlmeval.report.deploy` | per deployed build: export time and peak RSS (stage log), library and parameter size, load time; B1's cold start (item 11) |
+| `repeats` | `dlmeval.report.repeats` | item 13: each repeat cell's latency drift between its first session and a later one (ids 1–49, paired-bootstrap interval), the margin that decided B4 in each session, and the temperatures each run recorded |
 | `replay`, `saturation` | `dlmeval.select.replay`, `dlmeval.report.saturation` | E2.1: what wider guessing would buy, replayed offline on the HF loops, against the measured grid |
 | `ablation` | `dlmeval.report.ablation` | E3.1–E3.5: each mechanism's paired net gain over its reference |
 | `ledger_<preset>_<model>`, `remaining` | `dlmeval.profile.analyze`, `.summary`, `dlmeval.report.remaining` | where a request's time goes, and what remains above the reference kernels (this page, below) |
 | `principles` | `dlmeval.paper.principles` | the analytical figures from the selector's inputs and the peaks |
+
+Every report writes `provenance.json` beside its tables (`dlmeval.report.prov`): the script, this repository's commit,
+the creation time and every input file with its sha256 and run id, so each reported number traces to its raw records.
+Paths are relative to the root they lie under (`out/`, `history/`, `repo/`). The steps that find their own inputs (the
+selector evaluation, the replays, the ledgers and summaries, the principles analysis) run through
+`dlmeval.report.traced`, which records the data files the step actually opened: `selector/provenance.json`,
+`replay/<model>_2048.provenance.json`, `provenance/{ledger,summary}_<preset>_<model>.json` and
+`principles/provenance*.json`.
 
 With `--paper-dir`, each report's JSON is also snapshotted into `<paper>/data/` with `PROVENANCE.tsv`, and the
 motivation, hardware and principles figures are regenerated into `<paper>/figures/` and `<paper>/tables/`.

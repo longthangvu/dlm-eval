@@ -37,7 +37,7 @@ ax.set_xscale("log"); ax.set_yscale("log"); ax.set_ylim(.93, 5); ax.set_xlim(.01
 ax.set_yticks([1, 1.5, 2, 3, 4], ["1", "1.5", "2", "3", "4"]); ax.minorticks_off(); ax.set_xticks([.01, .03, .1, .3, 1, 3], ["0.01", "0.03", "0.1", "0.3", "1", "3"])
 ax.text(3.0, 4.3, "no overlap: 1 + x", ha="right", fontsize=8, color=INK2); ax.text(3.3, 2.55, "full overlap:\nmax(1, x)", fontsize=8, color=INK2)
 ax.set_xlabel("Rows in the forward / critical rows of the platform"); ax.set_ylabel("Forward time / time to read the weights once")
-ax.set_title("Measured forwards against the two textbook limits (past 256)", loc="left", fontsize=10); legend(ax, loc="upper left"); save(f, "capacity_plane")
+ax.set_title("Measured forwards against the full- and no-overlap models (past 256; axes in measured peaks)", loc="left", fontsize=10); legend(ax, loc="upper left"); save(f, "capacity_plane")
 for p in sorted(pts): print(*p[:3], f"x={p[3]:.3f} y={p[4]:.3f} [{max(1,p[3]):.2f},{1+p[3]:.2f}]")
 
 # 2. progress against cost, measured requests

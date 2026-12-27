@@ -10,7 +10,7 @@
 |---|---|
 | B0 | HF eager: the model's reference runner, bf16 |
 | B1 | `torch.compile` of `model.forward`: `dynamic=True` on CUDA, `dynamic=None` on MPS. The decoding loop stays eager |
-| B2 | generic TVM: the default pipeline, with MetaSchedule where it beats DLight. Graphs follow the preset: the ws `block` set, orin CUDA graphs, m4 fp16 |
+| B2 | generic TVM: the default pipeline with the split-KV attention kernels of `patches/tvm/` (`docs/03_builds.md`), MetaSchedule where it beats DLight. Graphs follow the preset: the ws `block` set, orin CUDA graphs, m4 fp16 |
 | c0 | the selection build at d = 0, fold off: the compiler and runtime improvements without the decoding transformation |
 | B3 | an aggressive fixed width, the same on every host: d = 3 (SDAR: fold on), graph set `{}` |
 | B4 | the frozen hardware-aware choice, the cost model's `cost` mode |

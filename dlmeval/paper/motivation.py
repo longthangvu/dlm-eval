@@ -6,13 +6,18 @@ Reads only <paper>/data/:
   baseline_tables.md             sections A (request walls), C (request ledger), G (step windows); TVM ea01542b9ca3
   compile_m4_{short,long}.json   M4 HF eager and torch.compile (auto) walls from one suite
 
-(a) Fast-dLLM v2 step on GSM8K, 256 new tokens: bandwidth bound, GPU time above it, GPU idle (section G;
-    the M4 HF row is the 12-04 trace with a borrowed bound).
+(a) Fast-dLLM v2 step on GSM8K, 256 new tokens: bandwidth floor, GPU time above it, GPU idle (section G;
+    the M4 HF row is the 12-04 trace with a borrowed floor).
 (b) Request latency of HF, TC (torch.compile) and TVM, GSM8K prompts: short (256 new tokens), 1k and 2k padded prompts.
     TC drops the requests that compiled a graph while being measured (warm_mean_ms_no_compile on the M4).
-(c) TVM request by part above the bound (section C, tir rows; short = GSM8K and HumanEval pooled).
+(c) TVM request by part above the floor (section C, tir rows; short = GSM8K and HumanEval pooled).
 
-Ledger groups -> figure labels: floor = bandwidth bound; B4 = block-caching forwards; B5 = KV-cache rewrites;
+The floor is a calibrated estimate, not a bound: bytes moved ÷ each host's *measured* copy bandwidth (section H; ws
+411, orin 92.9, m4 105.9 GB/s), not the datasheet peak. Like the calibrated estimate of docs/06_analysis.md, anything calibrated on a
+measurement is an estimate.
+The MotBound* macro names are kept because the paper's sources use them; their values are this floor.
+
+Ledger groups -> figure labels: floor = bandwidth floor (estimate); B4 = block-caching forwards; B5 = KV-cache rewrites;
 B1 + B2 = decoding policy; B3 + G + prefill above floor = generic overhead.
 """
 import json
@@ -109,6 +114,7 @@ mac["MotOrinHfStep"] = f"{G['orin', 'HF']['step ms']:.1f}"
 mac["MotOrinHfIdle"] = f"{G['orin', 'HF']['GPU idle ms']:.1f}"
 mac["MotMfourAboveCut"] = f"{100 * (1 - G['m4', 'tir']['GPU above floor ms'] / G['m4', 'HF']['GPU above floor ms']):.0f}"
 tir = [C[h, m, c[1], "tir"] for h, m, c in CONFIGS]
+# the calibrated floor's share (an estimate; the name predates the relabel)
 mac["MotBoundLo"] = f"{min(num(r['floor']) for r in tir):.0f}"
 mac["MotBoundHi"] = f"{max(num(r['floor']) for r in tir):.0f}"
 b4 = [num(C[h, "sdar", c[1], i]["B4"]) for h in ("ws", "orin") for c in CTX for i in ("HF", "tc", "tir")]
@@ -205,7 +211,7 @@ def panel_c(axes):
         for i, (m, _) in enumerate(MODELS):
             for j, c in enumerate(CTX):
                 e = {k: num(v) for k, v in C[h, m, c[1], "tir"].items() if num(v) is not None}
-                # Every segment is a share of the total request; the bandwidth bound of the prefill and
+                # Every segment is a share of the total request; the bandwidth floor of the prefill and
                 # denoising forwards is not drawn. Block-caching forwards are counted whole.
                 segs = [(e["B4"], CACHE), (e["B5"], REWR), (e["B1"] + e["B2"], POL),
                         (e["B3"] + e["G non-prefill"] + e["Prefill above floor"], GEN)]
@@ -276,7 +282,7 @@ def head(x, title, handles, labels, ncol):
 
 
 head(0.05, "(a) Decoding step latency", [Patch(color=c) for c in (BOUND, BLUE, ORANGE)],
-     ["Bandwidth bound", "GPU execution above bound", "GPU idle time"], 1)
+     ["Bandwidth floor (measured peak)", "GPU execution above floor", "GPU idle time"], 1)
 head(2.55, "(b) End-to-end request latency",
      [Patch(facecolor="white", edgecolor=HF_EDGE, linewidth=0.6), Patch(color=TC), Patch(color=TVM)],
      ["HF", "TC", "TVM"], 3)

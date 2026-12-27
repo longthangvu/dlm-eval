@@ -32,7 +32,7 @@ task's requests resampled, 2000 resamples, seed 0), over
   - and, for continuity with the earlier tables, the 7 tasks as they are.
 Peak memory and the prefill / decode split come from the instrumented runs (dlmeval.report.instrumentation).
 
-Writes latency.json and tables.md.
+Writes latency.json, tables.md and provenance.json (every run's record files).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dlmeval.report import stats
+from dlmeval.report import prov, stats
 from dlmeval.report.gate import per_doc
 from dlmeval.report.accuracy import TASKS, resolve_root, root_exists, task_dir
 
@@ -315,6 +315,7 @@ def main(argv=None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "latency.json").write_text(json.dumps(rep, indent=1) + "\n")
     (a.out / "tables.md").write_text(tables(rep))
+    prov.write(a.out, "dlmeval.report.latency", [f for r in rep["rows"] if r.get("run") for f in prov.run_files(r["run"])])
     print(tables(rep))
     return 0
 

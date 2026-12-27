@@ -1,0 +1,10 @@
+# Configuration-cost parts that were never timed, estimated after the fact (dlmeval.report.config_cost shows each as
+# an estimate, never as measured). One table per host and part: the value, how it was derived, and from what.
+
+[m4.kind_benches]
+# The calibration microbenchmarks of the selection builds (dlmeval.bench.kind_bench, the kind latencies the estimator
+# reads) ran on m4 without a timer. Phase 10 item 4k ran the same command on the same builds (pasts 256-4096,
+# warmup 5, iters 20, repeats 5) as the first steps of one driver attempt, so the intervals between its outputs time it.
+s = 684
+method = "intervals between the item 4k outputs of m4's Phase 10 main attempt: driver start 2026-12-23T05:44:09Z to nemotron_diffusion_sel_g1.json (277.9 s); nemotron_diffusion_b2.json to sdar_b2.json (137.2 s: SDAR's selection bench and its one-kind B2 bench, so an upper estimate); sdar_b2.json to fast_dllm_v2_sel.json (268.6 s)"
+source = ["logs/m4/eval/p10b2/driver.log", "logs/m4/eval/p10b2/full_main.log", "results/m4/dlmeval/kinds/m4/ (file times)"]

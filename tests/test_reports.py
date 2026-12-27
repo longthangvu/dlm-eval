@@ -327,3 +327,129 @@ def test_ledgers_take_only_finished_traces(tmp_path):
     assert traced_complete(t("metal", "windows.json"))
     assert not traced_complete(t("killed", "profile_summary.json", "kernel_classes.json"))
     assert not traced_complete(t("running"))
+
+
+# --- provenance of every report --------------------------------------------------------------------------------------
+def test_run_files_and_repo_relative_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path / "out"))
+    run = tmp_path / "out" / "r"
+    (run / "lm_eval_results.json" / "m").mkdir(parents=True)
+    for f in ("lm_eval_requests.jsonl", "manifest.json", "done.json", "log.txt", "lm_eval_results.json/m/samples_x.jsonl"):
+        (run / f).write_text("{}")
+    assert [p.name for p in prov.run_files(run)] == ["lm_eval_requests.jsonl", "manifest.json", "done.json",
+                                                    "samples_x.jsonl"]
+    assert prov.source(paths.REPO / "configs" / "protocol.toml")["path"] == "repo/configs/protocol.toml"
+
+
+def test_traced_records_what_the_module_read(tmp_path, monkeypatch):
+    from dlmeval.report import traced
+
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path / "out"))
+    monkeypatch.delenv("DLMEVAL_HISTORY", raising=False)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "a.json").write_text("{}")
+    (tmp_path / "out" / "cache.json").write_text("{}")
+    (tmp_path / "elsewhere.txt").write_text("x")
+    mod = tmp_path / "mods" / "fake_step.py"
+    mod.parent.mkdir()
+    mod.write_text("import sys, pathlib\n"
+                   "o = pathlib.Path(sys.argv[2])\n"
+                   "o.joinpath('a.json').read_text(); open(o / 'cache.json').read(); open(o / 'cache.json', 'w').write('{}')\n"
+                   f"open({str(tmp_path / 'elsewhere.txt')!r}).read()\n"
+                   "(o / 'res.json').write_text('{}')\n"
+                   "sys.exit(int(sys.argv[3]) if len(sys.argv) > 3 else 0)\n")
+    monkeypatch.syspath_prepend(str(mod.parent))
+    pv = tmp_path / "out" / "rep" / "provenance.json"
+    assert traced.main(["--prov", str(pv), "--", "fake_step", "--out", str(tmp_path / "out"), "3"]) == 3
+    assert not pv.exists()  # a failing step writes no provenance
+    assert traced.main(["--prov", str(pv), "--", "fake_step", "--out", str(tmp_path / "out")]) == 0
+    rec = json.loads(pv.read_text())
+    assert rec["script"] == "fake_step" and rec["args"] == ["--out", "out/."]  # paths as the inputs', no home path
+    assert [i["path"] for i in rec["inputs"]] == ["out/a.json"]  # the cache it rewrote and files outside are not inputs
+
+
+# --- repeats, B4 check, untimed configuration costs ------------------------------------------------------------------
+def test_repeats_temperature_from_each_platform(tmp_path):
+    from dlmeval.report import repeats
+
+    def run(name, start, end):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "env_start_1.json").write_text(json.dumps(start))
+        (d / "env_end_2.json").write_text(json.dumps(end))
+        return d
+
+    j = lambda g, f: {"jetson": {"thermal_mC": {"gpu-thermal": str(g * 1000), "tj-thermal": str((g + 3) * 1000)},
+                                 "gpu_cur_freq": str(f)}}
+    t = repeats.temperature(run("orin", j(58, 918000000), j(82, 918000000)))
+    assert t == {"start": {"gpu_C": 58.0, "tj_C": 61.0, "gpu_MHz": 918.0}, "end": {"gpu_C": 82.0, "tj_C": 85.0, "gpu_MHz": 918.0}}
+    assert repeats._temp(t) == "58/61 °C @ 918 MHz → 82/85 °C @ 918 MHz"
+    nv = {"nvidia": {"temperature.gpu": "51", "clocks.sm": "2580 MHz"}}
+    assert repeats.temperature(run("ws", nv, nv))["end"] == {"gpu_C": 51.0, "sm_MHz": 2580.0}
+    mac = {"mac": {"pmset_therm": "Note: No thermal warning level has been recorded\nNote: ..."}}
+    assert repeats.temperature(run("m4", mac, mac))["start"] == {"thermal_warning": "none"}
+    (tmp_path / "hist").mkdir()
+    assert repeats.temperature(tmp_path / "hist") is None
+
+
+def test_repeats_drift_and_margin(tmp_path, monkeypatch):
+    from dlmeval.report import repeats
+
+    def run(name, walls, resp="r"):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "lm_eval_requests.jsonl").write_text("".join(json.dumps(
+            {"request_id": i, "latency_s": w, "response": resp}) + "\n" for i, w in enumerate(walls)))
+        return d
+
+    first = {"B4": run("b4_1", [9, 1, 1]), "cell": run("c_1", [9, 2, 2])}
+    rep = {"B4": run("b4_2", [5, 1.1, 1.1]), "cell": run("c_2", [5, 1, 1], resp="x")}
+    monkeypatch.setattr(repeats, "repeat_item", lambda: {"configs": {"ws": {"m": ["B4", "cell"]}}})
+    monkeypatch.setattr(repeats.protocol, "load", lambda: {"repeats": {"ids": [0, 2], "tasks": ["gsm8k"], "margin": 0.05,
+                                                                       "rule": "r"}})
+    monkeypatch.setattr(repeats.runs, "task_runs", lambda m, p, c, tasks: {tasks[0]: first[c]})
+    monkeypatch.setattr(repeats, "repeat_run", lambda p, m, c, t: rep[c])
+    out, _ = repeats.build(["ws"])
+    cells = {(c["config"], c["task"]): c for c in out["cells"]}
+    assert cells[("B4", "gsm8k")]["drift"] == pytest.approx(0.1) and cells[("B4", "gsm8k")]["n"] == 2  # request 0 out
+    assert cells[("cell", "gsm8k")]["identical"] == 0 and cells[("cell", "pooled")]["drift"] == pytest.approx(-0.5)
+    m = {x["task"]: x for x in out["margins"]}["pooled"]
+    assert m["first"] == pytest.approx(0.5) and m["repeat"] == pytest.approx(-0.1) and not m["sign_held"]
+
+
+def test_b4check_config_and_runs(tmp_path, monkeypatch):
+    from dlmeval import configs
+    from dlmeval.report import b4check
+
+    monkeypatch.setenv("DLMEVAL_OUT", str(tmp_path))
+    monkeypatch.delenv("DLMEVAL_HISTORY", raising=False)
+    b4 = configs.resolve("sdar", "ws", "B4")
+    label = "fold=1 d=2 G=- build=twin"  # ws SDAR's frozen choice: grid_tw_d2_none
+
+    def new_run(task, artifact, args):
+        d = tmp_path / "sdar" / "ws" / "B4" / f"sdar.ws.B4.{task}_10.20270101T000000.abcdef"
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text(json.dumps({"build": {"artifact": artifact}, "runner_args": args}))
+        (d / "done.json").write_text(json.dumps({"ok": True}))
+        (d / "lm_eval_requests.jsonl").write_text("")
+
+    new_run("gsm8k", b4.build.artifact, ",".join(reversed(b4.args.split(","))))  # order does not matter
+    r, _ = b4check.check_pair({"model": "sdar", "host": "ws", "choices": {"cost": label}})
+    assert r["config_ok"] and r["expected_cell"] == r["configured_cell"] == "grid_tw_d2_none" and r["ok"]
+    assert not b4check.check_pair({"model": "sdar", "host": "ws", "choices": {"cost": "fold=1 d=3 G=- build=twin"}})[0]["ok"]
+    new_run("humaneval", b4.build.artifact, "reuse_inputs=True,guesses=3")
+    r, _ = b4check.check_pair({"model": "sdar", "host": "ws", "choices": {"cost": label}})
+    assert not r["ok"] and [x["task"] for x in r["runs"] if not x["ok"]] == ["humaneval"]
+
+
+def test_config_cost_splits_untimed_benches(tmp_path, monkeypatch):
+    est = tmp_path / "cost_estimates.toml"
+    est.write_text('[m4.kind_benches]\ns = 600\nmethod = "file times"\nsource = ["logs/x"]\n')
+    monkeypatch.setattr(config_cost, "ESTIMATES", est)
+    monkeypatch.setattr(config_cost.paths, "REPO", tmp_path)
+    assert list(config_cost.benches("ws", {"benches_s": 10.0}, ["s"])) == ["microbenchmarks and profiles"]
+    b = config_cost.benches("m4", {"benches_s": None, "policy_s": 2764.0}, ["s"])
+    assert b["policy profile"] == {"s": 2764.0, "status": "measured", "source": ["s"]}
+    k = b["kind microbenchmarks (selection builds)"]
+    assert k["s"] == 600 and k["status"] == "estimate" and k["source"] == ["repo/cost_estimates.toml", "logs/x"]
+    assert b["host-overhead count"]["status"] == "not timed"
