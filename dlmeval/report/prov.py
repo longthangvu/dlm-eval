@@ -16,13 +16,16 @@ from dlmeval import paths, presets
 
 
 def _rel(p: Path) -> str:
-    """paths.rel, and a file of this repository (configs/, data/) relative to it, so no record holds a home path."""
+    """paths.rel, and a file of this repository (configs/, data/) or beside DLMEVAL_HISTORY (the development logs)
+    relative to it, so no record holds a home path."""
     rel = paths.rel(p)
-    if rel.startswith("/"):
-        try:
-            return f"repo/{Path(p).resolve().relative_to(paths.REPO)}"
-        except ValueError:
-            pass
+    h = paths.history()
+    for root, tag in ((paths.REPO, "repo"), (h.parent if h is not None else None, "history/..")):
+        if rel.startswith("/") and root is not None:
+            try:
+                return f"{tag}/{Path(p).resolve().relative_to(root)}"
+            except ValueError:
+                pass
     return rel
 
 

@@ -339,6 +339,9 @@ def test_run_files_and_repo_relative_paths(tmp_path, monkeypatch):
     assert [p.name for p in prov.run_files(run)] == ["lm_eval_requests.jsonl", "manifest.json", "done.json",
                                                     "samples_x.jsonl"]
     assert prov.source(paths.REPO / "configs" / "protocol.toml")["path"] == "repo/configs/protocol.toml"
+    monkeypatch.setenv("DLMEVAL_HISTORY", str(tmp_path / "ws" / "results"))
+    (tmp_path / "ws" / "logs").mkdir(parents=True)
+    assert prov._rel(tmp_path / "ws") == "history/../." and prov._rel(tmp_path / "ws" / "logs") == "history/../logs"
 
 
 def test_traced_records_what_the_module_read(tmp_path, monkeypatch):
