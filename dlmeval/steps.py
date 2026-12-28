@@ -92,8 +92,9 @@ def _copy_cmd(config: str) -> list[list[str]]:
 # ---- suite ------------------------------------------------------------------------------------------------------
 
 def suite_state(model: str, preset: str, config: str, task: str, n, extra_args: str = "", repeat: int = 0) -> str:
-    """'done <run id>', 'partial <run id>' or 'new': from the run directories' manifests (runner arguments,
-    request set and repeat; the artifact and code identity are checked by the suite when it runs)."""
+    """'done <run id>', 'limit <run id>' (a recorded limit: finished, not rerun), 'partial <run id>' or 'new': from
+    the run directories' manifests (runner arguments, request set and repeat; the artifact and code identity are
+    checked by the suite when it runs)."""
     cfg = configs.resolve(model, preset, config)
     args = ",".join(x for x in (cfg.args, extra_args) if x)
     d = paths.out_for(preset) / model / preset / config
@@ -107,8 +108,20 @@ def suite_state(model: str, preset: str, config: str, task: str, n, extra_args: 
             continue
         if (run / "done.json").is_file():
             return f"done {run.name}"
+        if limit_record(run) is not None:
+            return f"limit {run.name}"
         best = f"partial {run.name}"
     return best
+
+
+def limit_record(run: Path) -> dict | None:
+    """The failure record that marks a run as its configuration's limit (dlmeval.run.suite: out of memory on every
+    attempt of a long-generation task), or None."""
+    for f in sorted(run.glob("failed*.json"), reverse=True):
+        rec = json.loads(f.read_text(encoding="utf-8"))
+        if rec.get("limit"):
+            return rec
+    return None
 
 
 def suite(model: str, preset: str, config: str, tasks, n=None, args: str = "", repeat: int = 0) -> list[Step]:
@@ -120,7 +133,7 @@ def suite(model: str, preset: str, config: str, tasks, n=None, args: str = "", r
                *(["--args", args] if args else []), *(["--repeat", str(repeat)] if repeat else [])]
         label = f"suite {model} {config} {t} n={n or 'full'}" + (f" args={args}" if args else "") + \
             (f" repeat={repeat}" if repeat else "")
-        done = state.startswith("done")
+        done = state.startswith(("done", "limit"))
         out.append(Step("suite", label, [] if done else [*_copy_cmd(config), cmd],
                         paths.out_for(preset) / model / preset / config, done, cwd=src, note=state))
     return out

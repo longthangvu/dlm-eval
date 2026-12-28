@@ -9,6 +9,8 @@
 #   except mbpp's 3 in-prompt examples, chat template). The budget is the port's eval_defaults
 #   (dlmeval/run/lm_eval.py). math500 is MATH-500 (HuggingFaceH4/MATH-500) with the Minerva MATH
 #   prompt and scorer (dlmeval/run/tasks/minerva_math).
+#   Long generation (protocol 1.1 [long_generation]; dlmeval/run/tasks/longgen): gsm8k_multi18 |
+#   gsm8k_multi24 (18 or 24 GSM8K train problems in one prompt) | longgen_essay (ten article prompts).
 #
 # Env:
 #   MODEL         model port under dlmeval/models/  (required)
@@ -53,6 +55,9 @@ case "$TASK" in
   mbpp)           tasks=mbpp_local;            unsafe=(--confirm_run_unsafe_code) ;;
   mbpp_plus)      tasks=mbpp_plus_local;       unsafe=(--confirm_run_unsafe_code) ;;
   math500)        tasks=minerva_math500_local ;;
+  gsm8k_multi18)  tasks=gsm8k_multi18_local;   fewshot=(--num_fewshot 0) ;;
+  gsm8k_multi24)  tasks=gsm8k_multi24_local;   fewshot=(--num_fewshot 0) ;;
+  longgen_essay)  tasks=longgen_essay_local;   fewshot=(--num_fewshot 0) ;;
   *) echo "unknown TASK '$TASK'" >&2; exit 1 ;;
 esac
 model_args="${model_args},eval_kind=gen,eval_task=${TASK}"

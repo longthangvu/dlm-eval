@@ -13,7 +13,10 @@ one is resumed in its directory; anything else gets a new run id. Nothing is ove
 
 Every run passes --log_samples, so each document's metrics are kept. The preset's quirks apply:
 `retries` reruns a task after a transient out-of-memory error (the failed log is kept as
-log.txt.oom<k>); `slice_hours` runs a task as a chain of processes that resume from the request cache
+log.txt.oom<k>); an out-of-memory error on every attempt of a long-generation task (protocol 1.1
+[long_generation]) is recorded as the configuration's limit: failed<k>.json has `limit: "oom"` and, per attempt, the
+request in flight and the requests finished (progress.json); .requests_partial.jsonl keeps the finished requests'
+records. `slice_hours` runs a task as a chain of processes that resume from the request cache
 (dlmeval.run.lm_eval). B1 (torch.compile) keeps one Inductor cache per (model, preset) under
 <DLMEVAL_OUT>/<model>/<preset>/B1/inductor.
 """
@@ -31,13 +34,18 @@ from pathlib import Path
 from dlmeval import artifact, configs, devtime, envrecord, manifest, paths, presets
 
 TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
+LONGGEN_TASKS = ("gsm8k_multi18", "gsm8k_multi24", "longgen_essay")  # protocol 1.1 [long_generation]
 LM_EVAL_TASK = {"gsm8k": "gsm8k/gsm8k_local.yaml", "math500": "minerva_math/minerva_math500_local.yaml",
                 "humaneval": "humaneval/humaneval_local.yaml", "humaneval_plus": "humaneval/humaneval_plus_local.yaml",
-                "mbpp": "mbpp/mbpp_local.yaml", "mbpp_plus": "mbpp/mbpp_plus_local.yaml", "ifeval": None}
+                "mbpp": "mbpp/mbpp_local.yaml", "mbpp_plus": "mbpp/mbpp_plus_local.yaml", "ifeval": None,
+                "gsm8k_multi18": "longgen/gsm8k_multi18_local.yaml", "gsm8k_multi24": "longgen/gsm8k_multi24_local.yaml",
+                "longgen_essay": "longgen/longgen_essay_local.yaml"}
 EVAL_SH = paths.REPO / "dlmeval" / "run" / "eval.sh"
 OOM_MARKERS = ("NvMap", "NVML_SUCCESS == r", "CUDA out of memory", "cudaErrorMemoryAllocation", "OutOfMemoryError")
 SLICE_CACHE = ".slice_cache.jsonl"
 SLICE_MARKER = ".slice_incomplete"
+PROGRESS = "progress.json"  # dlmeval.run.lm_eval: the request in flight and the requests finished
+PARTIAL = ".requests_partial.jsonl"  # dlmeval.run.lm_eval: each finished request's record, until the run succeeds
 
 
 def is_done(results_dir: Path) -> bool:
@@ -47,6 +55,15 @@ def is_done(results_dir: Path) -> bool:
 def is_oom(log: Path) -> bool:
     text = log.read_text(errors="replace")[-200_000:]
     return any(m in text for m in OOM_MARKERS)
+
+
+def oom_failure(out: Path, attempt: int) -> dict:
+    """The record of one attempt that ended out of memory: the request in flight and the requests finished before it
+    (from the run's progress file; None where the run had not reached a request)."""
+    prog = out / PROGRESS
+    p = json.loads(prog.read_text()) if prog.is_file() else {}
+    return {"kind": "oom", "attempt": attempt, "request": p.get("request"), "completed": p.get("completed"),
+            "total": p.get("total")}
 
 
 def task_files_sha256(task: str) -> str | None:
@@ -110,7 +127,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("model", choices=configs.MODELS)
     p.add_argument("config", help="configuration name (python -m dlmeval.configs <model> lists them)")
-    p.add_argument("--tasks", required=True, help=f"comma-separated: {','.join(TASKS)}")
+    p.add_argument("--tasks", required=True, help=f"comma-separated: {','.join(TASKS + LONGGEN_TASKS)}")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--n", type=int, help="the first N documents of each task")
     g.add_argument("--full", action="store_true", help="every document")
@@ -127,8 +144,8 @@ def main(argv=None) -> int:
         raise SystemExit(f"runs execute on the preset's machine (this is {presets.current()})")
     cfg = configs.resolve(a.model, preset, a.config)
     tasks = a.tasks.split(",")
-    if bad := [t for t in tasks if t not in TASKS]:
-        raise SystemExit(f"unknown tasks {bad}; tasks: {', '.join(TASKS)}")
+    if bad := [t for t in tasks if t not in TASKS + LONGGEN_TASKS]:
+        raise SystemExit(f"unknown tasks {bad}; tasks: {', '.join(TASKS + LONGGEN_TASKS)}")
     n = None if a.full else a.n
     quirks = presets.get(preset)
     retries, slice_hours = int(quirks.get("retries", 0)), float(quirks.get("slice_hours", 0.0))
@@ -161,19 +178,32 @@ def main(argv=None) -> int:
         print(f"[suite] {time.strftime('%F %T')} {a.model} {preset} {cfg.name} {task} n={n or 'full'} -> {out}", flush=True)
         t0 = time.time()
         busy = devtime.BusyTime().start()  # device busy time over the run (an estimate; dlmeval.devtime)
+        if (out / PARTIAL).is_file() and not (out / SLICE_CACHE).is_file():  # a resumed run starts again at request 0
+            (out / PARTIAL).rename(out / f"{PARTIAL}.{int(time.time())}")
+        ooms = []
         for attempt in range(retries + 1):
             rc = run_slices(env, log, out, a.max_slices)
-            if rc == 0 or attempt == retries or not is_oom(log):
+            if rc == 0 or not is_oom(log):
+                break
+            ooms.append(oom_failure(out, attempt + 1))
+            if attempt == retries:
                 break
             log.rename(log.with_name(f"{log.name}.oom{attempt + 1}"))
+            if (out / PARTIAL).is_file():  # the retry starts again from the first request
+                (out / PARTIAL).rename(out / f"{PARTIAL}.oom{attempt + 1}")
             print(f"[suite] {task}: transient OOM, retry {attempt + 1}/{retries}", flush=True)
         (out / f"env_end_{int(time.time())}.json").write_text(json.dumps(envrecord.record(), indent=2) + "\n")
         ok = rc == 0 and is_done(out)
         timings = {"wall_s": round(time.time() - t0, 1), "attempts": attempt + 1, **busy.stop()}
-        manifest.finish(out, ok=ok, timings=timings, failures=[] if ok else [f"rc={rc}"])
+        # an out-of-memory error on every attempt of a long-generation task is the configuration's limit there
+        # (protocol [long_generation] limits): recorded, and the step counts as finished (dlmeval.steps)
+        limit = not ok and len(ooms) == attempt + 1 and task in LONGGEN_TASKS
+        manifest.finish(out, ok=ok, timings=timings, failures=[] if ok else [f"rc={rc}", *ooms],
+                        **({"limit": "oom"} if limit else {}))
         print(f"[suite] {time.strftime('%F %T')} {task} rc={rc} {timings['wall_s'] / 3600:.2f} h", flush=True)
         if ok:
             (out / SLICE_CACHE).unlink(missing_ok=True)  # the records live on in lm_eval_requests.jsonl
+            (out / PARTIAL).unlink(missing_ok=True)
         else:
             failed.append(task)
     if failed:

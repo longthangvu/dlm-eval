@@ -367,6 +367,8 @@ def item_cells(hosts) -> list[dict]:
                              "point": s.label, "metric": it["kind"], "status": "complete" if done else "scheduled",
                              "item": it["id"], **({"run": paths.rel(s.out)} if done and s.out else {}),
                              **({"detail": "exported (stage log), removed after use"} if removed else {}),
+                             **({"detail": f"recorded limit, not rerun ({s.note})"}
+                                if s.kind == "suite" and s.note.startswith("limit") else {}),
                              **({"needs": it["needs"]} if it.get("needs") else {})})
     return rows
 

@@ -295,3 +295,57 @@ nemotron_diffusion = ["B4", "grid_tw_d1_none"]
 fast_dllm_v2 = ["B4", "grid_tw_d2_block"]
 [run.configs.m4]
 sdar = ["B4", "grid_pl_d3"]
+
+# ---- long generation (protocol 1.1 [long_generation]) -------------------------------------------------------------
+# Prompts whose real outputs fill most of the 2048-token budget. B4 runs before B2 in each model's sequence, so a B2
+# out-of-memory (a recorded limit, dlmeval.run.suite) comes last. The predictions are committed before the first run.
+
+[[run]]
+id = "14a"
+title = "long generation: SDAR and Fast-dLLM v2, 18 GSM8K problems per prompt, B4 and B2"
+hosts = ["ws", "orin", "m4"]
+kind = "suite"
+models = ["sdar", "fast_dllm_v2"]
+configs = ["B4", "B2"]
+tasks = ["gsm8k_multi18"]
+n = 25
+
+[[run]]
+id = "14b"
+title = "long generation: Nemotron, 24 GSM8K problems per prompt, B4 and B2"
+hosts = ["ws", "orin", "m4"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["B4", "B2"]
+tasks = ["gsm8k_multi24"]
+n = 25
+
+[[run]]
+id = "14c"
+title = "long generation: SDAR and Fast-dLLM v2 B0 (HF eager), the accuracy and latency reference"
+hosts = ["ws"]
+kind = "suite"
+models = ["sdar", "fast_dllm_v2"]
+configs = ["B0"]
+tasks = ["gsm8k_multi18"]
+n = 25
+
+[[run]]
+id = "14d"
+title = "long generation: Nemotron B0 (HF eager), the accuracy and latency reference"
+hosts = ["ws"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["B0"]
+tasks = ["gsm8k_multi24"]
+n = 25
+
+[[run]]
+id = "14e"
+title = "long generation, content check: Nemotron essays, B4 and B2 (cost per token depends on content)"
+hosts = ["ws"]
+kind = "suite"
+models = ["nemotron_diffusion"]
+configs = ["B4", "B2"]
+tasks = ["longgen_essay"]
+n = 10

@@ -61,11 +61,35 @@ ran compiled.
 - orin retries a task once after a transient allocator out-of-memory error.
 - A request that still fails is recorded as failed, and its cell's n shows it.
 - A configuration that cannot run is reported as infeasible, with the reason. Nothing is substituted.
+- On a long-generation task (below), out of memory on every attempt is that configuration's **limit**:
+  `failed<k>.json` records `limit: "oom"`, and for each attempt the request in flight and the requests finished
+  (`progress.json`). `.requests_partial.jsonl` keeps the finished requests' records (latency, peak memory). The step
+  counts as finished and is not rerun.
 
 **Repeats.** Some B4 cells decided between configurations by a margin under 5%: B4 against c0, or against the
 next-best measured cell. Each such cell, and the cell it was compared with, is repeated in an independent session on
 another day, on gsm8k and humaneval ids 0–49. The report gives the drift between the two sessions. The full suite is
 not repeated.
+
+**Long generation (protocol 1.1, `[long_generation]`).** The seven tasks' outputs rarely fill the 2048-token budget:
+B4's mean outputs are 380–690 tokens, and outputs that reach 2048 are repetition loops. The long-generation tasks
+ask for many GSM8K *training* problems in one prompt, each restated, worked step by step and closed with
+"Answer: N", so the real outputs fill most of the budget:
+- **Tasks:** `gsm8k_multi18` (18 problems per prompt; SDAR, Fast-dLLM v2; train items 4000–4449) and
+  `gsm8k_multi24` (24; Nemotron; items 5000–5599). The workspace pilot chose k per model; its problems are disjoint
+  from these.
+- **Requests:** 25 documents; latency pairs use ids 1–24. Budget 2048, greedy, chat template, 0-shot.
+- **Configurations:** B0, B2 and B4 on ws; B2 and B4 on orin and m4.
+- **Scoring:** `problem_acc` = correct ÷ k (an unanswered problem is wrong) and `answered_frac` = answers ÷ k, from
+  the response's "Answer:" lines in order.
+- **Loops:** the zlib compression ratio of a response's last 1500 characters. Clean at 0.26 or more, a loop under
+  0.20, ambiguous between. The **full-budget subset** holds the requests whose outputs are clean and at least 1500
+  tokens in both compared configurations.
+- **Content check:** `longgen_essay` (ten article prompts), Nemotron B2 and B4 on ws, n = 10. The cost per token
+  depends on content; this task shows by how much. No quality claim.
+- Prompts are 1,050–1,890 tokens, so a request ends at about 3,300–3,830 cache rows. The tasks measure long context
+  and long generation together, and the prompt length is reported beside every number.
+- The predictions for these runs are committed before the first measured run.
 
 **Environment.** `dlmeval.envrecord` records the following at the start and the end of every run:
 
@@ -104,6 +128,8 @@ Anything else is cited as historical. Output agreement on a subset is supporting
 | mbpp | `mbpp_local` | pass@1 |
 | mbpp_plus | `mbpp_plus_local` | pass@1 |
 | ifeval | `ifeval` | prompt-level strict accuracy (instruction-level loose is secondary) |
+| gsm8k_multi18, gsm8k_multi24 | `gsm8k_multi18_local`, `gsm8k_multi24_local` (`longgen/`) | `problem_acc` (`answered_frac` is secondary); long generation only |
+| longgen_essay | `longgen_essay_local` (`longgen/`) | `words`, informational; long generation's content check only |
 
 gsm8k and humaneval are the **calibration tasks**: the selector was fitted on them. The other five are
 **held out**. Prompts use each task's chat template and few-shot setting as `dlmeval/run/eval.sh` builds them.

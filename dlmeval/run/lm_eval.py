@@ -15,6 +15,10 @@ processes. lm-eval's own --use_cache can't do this: it saves only after the whol
 This bounds per-process memory growth on MPS.
 Each slice also appends its summary (memory peaks) to <results_dir>/slices.jsonl.
 
+Progress: before each request, <results_dir>/progress.json names the request in flight and how many have finished,
+and each finished request's record is appended to <results_dir>/.requests_partial.jsonl, so a run that dies (out of
+memory) keeps how far it got and what the finished requests measured (dlmeval.run.suite; removed on success).
+
 Every dataset is loaded at the revision configs/protocol.toml pins (dlmeval.protocol.pin_datasets).
 """
 
@@ -34,6 +38,18 @@ from lm_eval.api.registry import register_model
 from dlmeval import artifact
 from dlmeval.port import get as get_port
 from dlmeval.run.records import print_result
+
+
+PARTIAL = ".requests_partial.jsonl"
+
+
+def write_progress(results_dir, request: int | None, completed: int, total: int) -> None:
+    """<results_dir>/progress.json, replaced atomically: the request in flight (None once all have finished)."""
+    d = Path(results_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / ".progress.json.tmp"
+    tmp.write_text(json.dumps({"request": request, "completed": completed, "total": total}) + "\n")
+    os.replace(tmp, d / "progress.json")
 
 
 def _trim_until(text: str, until) -> str:
@@ -165,6 +181,7 @@ class DLMEval(LM):
                     continue
                 if self.slices.expired():
                     self.slices.stop(self.runner, index, len(requests) - index)
+            write_progress(self.results_dir, index, index, len(requests))
             prompt = str(request.args[0])
             gen = dict(request.args[1]) if len(request.args) > 1 and isinstance(request.args[1], dict) else {}
             until = gen.pop("until", None)
@@ -174,10 +191,13 @@ class DLMEval(LM):
             if self.is_tvm:
                 artifact.release_memory_pool()
             outputs.append(_trim_until(result.response, until))
+            with open(Path(self.results_dir) / PARTIAL, "a", encoding="utf-8") as f:
+                f.write(json.dumps(self.runner.recorder.records[-1]) + "\n")
             if self.slices:
                 self.slices.put(key, outputs[-1], self.runner.recorder.records[-1])
             if self.show_io:
                 print_result(result, index + 1)
+        write_progress(self.results_dir, None, len(requests), len(requests))
         self.runner.write_results(self.results_dir, run_name="lm_eval")
         return outputs
 

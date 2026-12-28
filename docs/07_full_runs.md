@@ -53,6 +53,16 @@ documents (suite) or of requests after the warm-up (profile, sweep). Ablation ru
 | 11 | all | B1's cold compile at 2048 tokens with an empty Inductor cache |
 | 12 | m4 | timed exports (wall, peak RSS, library size) of every m4 build |
 | 13 | all | repeats of B4 and the cell it was compared with, in a later session, where B4 won by under 5% (*when*; the cells per preset and model are listed in `runs.toml`, and the completion matrix checks them) |
+| 14a | all | long generation (protocol 1.1): SDAR and Fast-dLLM v2 on `gsm8k_multi18`, B4 then B2, n = 25 |
+| 14b | all | long generation: Nemotron on `gsm8k_multi24`, B4 then B2, n = 25 |
+| 14c | ws | long generation: SDAR and Fast-dLLM v2 B0 on `gsm8k_multi18`, n = 25 |
+| 14d | ws | long generation: Nemotron B0 on `gsm8k_multi24`, n = 25 |
+| 14e | ws | long generation, content check: Nemotron B4 then B2 on `longgen_essay`, n = 10 |
+
+Items 14a–14e are protocol 1.1's long-generation runs (`docs/05_end_to_end.md`). B4 runs before B2, so a B2 that
+runs out of memory comes last in its model's sequence. Out of memory on every attempt is recorded as the
+configuration's limit, and the step counts as finished. On orin, run them with the nvmap page pool off, as every
+earlier memory measurement was.
 
 ## The completion matrix
 
@@ -75,7 +85,8 @@ Each cell gets one status:
 | `unassigned` | none of the above |
 
 The matrix exits 1 while any cell is unassigned. Run it before the final runs start, and again after they finish:
-then every cell must be complete, historical-compatible, failed or infeasible. It also names the repeat cells for
+then every cell must be complete, historical-compatible, failed or infeasible. A long-generation step that ended at
+a recorded limit is complete, with the detail "recorded limit". It also names the repeat cells for
 item 13, from the selector evaluation's measured margins. Item 13 lists them per preset and model; a repeat cell the
 item omits, or a listed cell that is no repeat, is unassigned. A repeat cell is complete once its runs are done.
 

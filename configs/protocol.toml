@@ -1,12 +1,16 @@
-# The evaluation protocol, frozen 2026-12-22 (docs/05_end_to_end.md explains each section).
+# The evaluation protocol, frozen 2026-12-22, amended 2026-12-27 (1.1: [long_generation]) (docs/05_end_to_end.md
+# explains each section).
 #
 # Every run records this file's sha256 in its manifest (`protocol_sha256`). Changing anything here makes later runs
 # a different protocol: they get new run ids and never resume or pair silently with earlier ones.
 # tests/test_protocol.py checks that the code's constants agree with this file.
 
 [meta]
-version = "1.0"
+# 1.1 adds [long_generation] only; every 1.0 section is unchanged, and so is the frozen selection. 1.0's finished runs
+# stay finished (a step is matched on runner arguments and request set: dlmeval.steps.suite_state).
+version = "1.1"
 frozen = "2026-12-22"
+amended = "2026-12-27"
 
 # --- what is run --------------------------------------------------------------------------------------------------
 [baselines]
@@ -55,6 +59,31 @@ humaneval_plus = ["pass@1", ""]
 mbpp = ["pass_at_1", ""]
 mbpp_plus = ["pass_at_1", ""]
 ifeval = ["prompt_level_strict_acc", "inst_level_loose_acc"]
+
+# --- long generation (1.1) ------------------------------------------------------------------------------------------
+# The benchmarks' outputs rarely fill the budget (B4 means 380-690 tokens; outputs that reach 2048 are loops). These
+# prompts' real outputs do: k GSM8K train problems per prompt, each restated, worked and closed with "Answer: N"
+# (dlmeval/run/tasks/longgen; k chosen per model in the workspace pilot so most outputs reach 1500-2048 tokens).
+# Prompts are 1,050-1,890 tokens, so a request ends at about 3,300-3,830 cache rows: long context and long generation
+# together, reported with the prompt length beside every number.
+[long_generation]
+tasks = { sdar = "gsm8k_multi18", fast_dllm_v2 = "gsm8k_multi18", nemotron_diffusion = "gsm8k_multi24" }
+documents = { gsm8k_multi18 = [4000, 4449], gsm8k_multi24 = [5000, 5599] }   # train items; disjoint from the pilot's
+n = 25
+latency_ids = [1, 24]          # request 0 is the warm-up
+max_new_tokens = 2048          # the request set's budget, unchanged
+configs = { ws = ["B0", "B2", "B4"], orin = ["B2", "B4"], m4 = ["B2", "B4"] }
+scoring = ["problem_acc", "answered_frac"]   # primary: correct / k (unanswered is wrong); secondary: answers / k
+content_check = { task = "longgen_essay", model = "nemotron_diffusion", host = "ws", configs = ["B2", "B4"], n = 10, note = "cost per token depends on content; no quality claim" }
+# Loops: the zlib compression ratio of the response's last 1500 characters (ws B4 math500 outputs of 600-1500 tokens:
+# p1 0.22, p5 0.26, p50 0.37).
+loop_tail_chars = 1500
+clean_min_ratio = 0.26
+loop_max_ratio = 0.20          # below: a loop; between the two: ambiguous
+full_budget_min_tokens = 1500  # the full-budget subset: requests whose outputs are clean and at least this long in both compared configurations
+workload_gate = "ws B4: at least 12 of the 24 measured requests per model clean and >= full_budget_min_tokens; a miss is reported, k is not retuned"
+limits = "out of memory on every attempt (the preset's retries) is the configuration's limit: recorded with the request in flight and the requests finished, not rerun"
+predictions = "written and committed before the first measured run (a decision doc)"
 
 # --- how latency is computed ---------------------------------------------------------------------------------------
 [exclusions]
