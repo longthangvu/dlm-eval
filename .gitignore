@@ -1,5 +1,6 @@
 # Local setup and outputs: never committed.
 env.local.sh
+env.workspace.sh
 .venv/
 3rdparty/
 runs/

@@ -64,7 +64,7 @@ m4 = { build = "sel", args = "reuse_inputs=True,guesses=3,merge_commit=True" }
 
 [configs.B4]
 backend = "bare"
-note = "the frozen cost-model choice (mode cost; decision calibration-freeze)"
+note = "the frozen cost-model choice (mode cost)"
 ws = { build = "sel_tw", args = "reuse_inputs=True,guesses=2,merge_commit=True,graph_kinds=none" }
 orin = { build = "sel_tw", args = "reuse_inputs=True,guesses=2,merge_commit=True,graph_kinds=none" }
 m4 = { build = "sel", args = "reuse_inputs=True,guesses=2,merge_commit=True" }

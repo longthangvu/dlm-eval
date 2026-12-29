@@ -20,8 +20,8 @@
 #                    cache (MPS: a process's footprint grows 3-4 GiB/h)
 #   trace_split      traced profiles (Metal): one Instruments recording per this many requests. Exporting a
 #                    10-request bare recording takes xctrace to a ~13 GB footprint on the 16 GB M4: SIGKILL, or
-#                    SIGTERM at the grace period (m4 Phase 10 batch 2). 1 is what the m4 ledgers that passed used;
-#                    a long bare request can still lose its signposts (hosts/m4 xctrace and k0 notes)
+#                    SIGTERM at the grace period. 1 is what the m4 ledgers that passed used;
+#                    a long bare request can still lose its signposts
 
 [ws]
 description = "Workstation: NVIDIA RTX 4500 Ada (sm_89), 24 GB GDDR6"

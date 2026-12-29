@@ -36,6 +36,8 @@ def expected(model: str, preset: str) -> set[str]:
         out |= GEMM
     if model == "sdar" and preset in ("orin", "m4"):  # E3.2 (ws has it in its grid)
         out |= {"nofold_d2"}
+    if model == "nemotron_diffusion" and preset == "m4":  # ws and orin have it in their grid
+        out |= {"fixed_d2"}
     return out
 
 

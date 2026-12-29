@@ -1,6 +1,5 @@
 # Sourced by scripts/0*.sh: the repository root as the working directory, and the environment
-# scripts/01_setup.sh wrote (env.local.sh), unless one is active already (env.local.sh or, in the development
-# workspace, env.workspace.sh, which sources it).
+# scripts/01_setup.sh wrote (env.local.sh), unless one is active already.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 if [ -z "${DLMEVAL_BACKEND:-}" ]; then

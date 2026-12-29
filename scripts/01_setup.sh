@@ -125,6 +125,16 @@ if [ -n "$reuse" ]; then
   exit 0
 fi
 
+# The pins in env/ need Python 3.12: check before the clone and the build, not after.
+if [ "${SKIP_VENV:-0}" != 1 ]; then
+  py="${VENV:-$root/.venv}/bin/python"
+  [ -x "$py" ] || py="${PYTHON:-python3}"
+  "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || {
+    echo "$py is older than Python 3.12, which the pinned requirements (env/) need. Set PYTHON to a newer one," >&2
+    echo "or use --reuse-env with an environment you prepared (docs/01_setup.md)." >&2
+    exit 1; }
+fi
+
 # ---- 1. checkout --------------------------------------------------------------------------------
 tvm="${src:-$root/3rdparty/tvm}"
 if [ -z "$src" ] && [ ! -d "$tvm/.git" ] && [ ! -f "$tvm/.git" ]; then

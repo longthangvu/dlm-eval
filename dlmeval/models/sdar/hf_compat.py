@@ -2,7 +2,7 @@
 
 Applied by the runner *before* `from_pretrained` (the remote module imports these names at import
 time). Nothing here runs when the real packages exist; `flash_attn` is deliberately not installed on
-any host (user decision 2026-11-13).
+any host.
 
 1. `transformers.utils.LossKwargs` was removed in 4.57; `modeling_sdar.py:46,736` imports it and uses
    it as a TypedDict base. Restored as an empty-ish TypedDict, as it was in 4.53.

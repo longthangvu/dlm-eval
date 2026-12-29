@@ -18,7 +18,7 @@ Modes:
   rounding: the difference is no larger than rounding.
     gsm8k: no significant paired accuracy difference, exact McNemar p > --alpha (default 0.05);
     mmlu:  same argmax choice on >= --min-agree % of docs (96.0) and median |delta loglik| <= --max-dll (0.04).
-    Thresholds: user decisions 2026-11-11 (96.0%) and 2026-11-12 (0.04, after orin bf16 measured 0.0356).
+    Thresholds: 96.0%, and 0.04 (orin bf16 measured 0.0356).
   accuracy: |accuracy(run) - accuracy(ref)| <= --tol points.
   report: the rounding statistics and accuracies without a verdict (always exits 0), plus a
     `quantization_hurts` flag when the rounding thresholds would fail.

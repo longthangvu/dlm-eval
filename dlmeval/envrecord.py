@@ -75,7 +75,7 @@ def _jetson() -> dict | None:
 
 
 # the GPU's devfreq node: /sys/devices/platform/17000000.ga10b/... before L4T 36, /sys/devices/platform/bus@0/
-# 17000000.gpu/... on L4T 36 (orin, JetPack 6; hosts/orin note 20261125, `jetson_clocks` check)
+# 17000000.gpu/... on L4T 36 (orin, JetPack 6)
 GPU_DEVFREQ = ("/sys/devices/platform/*17000000*/devfreq/17000000*", "/sys/devices/platform/*/*17000000*/devfreq/17000000*")
 
 
