@@ -47,9 +47,10 @@ note = "HF eager (the reference implementation and loop)"
 
 [configs.B1]
 backend = "hf"
-note = "torch.compile: dynamic shapes on CUDA, automatic on MPS"
+note = "torch.compile: dynamic shapes on CUDA and ROCm, automatic on MPS"
 inductor = true
 cuda = { args = "compile=dyn" }
+rocm = { args = "compile=dyn" }
 metal = { args = "compile=auto" }
 
 [configs.B2]

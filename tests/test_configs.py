@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from dlmeval import configs, manifest, paths
+from dlmeval import configs, manifest, paths, presets
 
 PRESETS = ("ws", "orin", "m4")
 MODELS = configs.MODELS
@@ -246,3 +246,35 @@ def test_export_command_shape():
     assert cmd[:5] == ["python", "-m", "dlmeval.build.export", "sdar", "--name"]
     assert shlex.join(cmd)
     assert os.path.basename(cmd[5]) == c.build.artifact
+
+
+def _rocm_preset(monkeypatch):
+    monkeypatch.setitem(presets.table(), "amd", {"backend": "rocm", "device": "cuda:0"})
+    monkeypatch.setenv("DLMEVAL_PRESET", "amd")
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_rocm_preset_compiles_b1(model, monkeypatch):
+    _rocm_preset(monkeypatch)
+    assert configs.names(model, "amd") == ["B0", "B1"]  # no builds yet
+    assert configs.resolve(model, "amd", "B1").args_dict() == {"compile": "dyn"}
+    assert presets.tvm_device("cuda:0") == "rocm:0"
+
+
+def test_b1_without_a_compile_mode_is_an_error(monkeypatch):
+    """B1 on a backend its table does not name must not run as plain eager."""
+    monkeypatch.setitem(presets.table(), "other", {"backend": "vulkan", "device": "cuda:0"})
+    with pytest.raises(SystemExit, match="no compile mode"):
+        configs.resolve("sdar", "other", "B1")
+
+
+def test_rocm_runs_without_a_memory_counter(monkeypatch, capsys):
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from dlmeval.run.runner import Runner  # noqa: PLC0415
+
+    monkeypatch.setattr(torch.version, "hip", "6.4", raising=False)
+    r = SimpleNamespace(memory=None, mem_sample_ms=5.0, device="cuda:0")
+    Runner._memory_start(r)
+    assert r.memory is None and "not recorded" in capsys.readouterr().out

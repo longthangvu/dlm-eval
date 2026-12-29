@@ -73,9 +73,34 @@ comparison.
 - Per matmul, on CUDA and `m4`: [`dlmeval/bench/shape_invariance.py`](../dlmeval/bench/shape_invariance.py) times torch
   (cuBLAS or MPS) against TVM's kernels at 1–256 rows. It writes `bench/<preset>/shapeinv_<preset>.json`.
 
-## ROCm
+## AMD (ROCm)
 
-There is no ROCm support in this repository, and we have not run any of this on AMD hardware. The pieces a port needs are listed in
-[`docs/01_setup.md`](01_setup.md), "Adding a backend". For the kernel check, the place to change is `offload_cublas`.
-At our pinned commit, TVM's own BLAS path for ROCm is hipBLAS (`python/tvm/relax/backend/rocm/hipblas.py` in the TVM
-tree).
+We have not run any of this on AMD hardware. These notes come from reading the code.
+
+| measurement | on AMD |
+|---|---|
+| Hardware | PyTorch only, no TVM. Use `--dtype fp16` for FP16 |
+| B0, B1 | PyTorch only. B1 uses `compile=dyn`, as on CUDA |
+| B2, fixed configurations, forward cost | need a TVM build with ROCm, a preset and builds (below) |
+| Kernel check | needs the same, plus hipBLAS support in the export |
+
+**In place.** A preset with `backend = "rocm"` and `device = "cuda:0"` (ROCm PyTorch calls its GPU `cuda`) resolves B0
+and B1, and the runners and benchmarks open TVM's `rocm` device for it. Peak memory is not recorded, because
+the counter is NVIDIA's NVML. Runs print a line saying so.
+
+**Missing for the TVM measurements:**
+- **Setup.** `scripts/01_setup.sh` accepts only `cuda` and `metal`, and `env/requirements-cuda.txt` installs NVIDIA's
+  PyTorch. TVM's options are `TVM_TIRX_USE_ROCM` and `TVM_USE_HIPBLAS`. The patches in `patches/` are needed in any
+  build.
+- **Preset and builds.** The preset needs a fixed `target`, not `"local"`, which reads a CUDA device. Copy the `m4` builds,
+  configurations and `[grid]` cells (`pl`): the CUDA ones rely on CUDA graphs.
+- **Tuning.** Our tuning records are not in the repository. The first `b2` build tunes on the machine, without
+  `--reuse-selected` and `--selection-row` ([`01_setup.md`](01_setup.md), "Adding a machine").
+- **Matmul library.** TVM's ROCm path is hipBLAS, not rocBLAS directly (`python/tvm/relax/backend/rocm/hipblas.py` in
+  the TVM tree). Its patterns accept FP16 matmuls and not BF16. The places to extend are `offload_cublas`, the
+  `--cublas` check in [`dlmeval/build/export.py`](../dlmeval/build/export.py), and the implementations listed in
+  `shape_invariance.py`.
+- **Attention.** The tensor-core attention kernel is CUDA only. ROCm gets the scalar one, as Metal does.
+
+**Comparing with our numbers.** Our CUDA results are BF16 throughout. On `m4`, the TVM builds are FP16, and B0 and B1
+are BF16.

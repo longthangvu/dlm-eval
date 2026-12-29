@@ -93,7 +93,8 @@ the machine itself. A configuration whose build is not defined for a preset does
 ### Adding a backend
 
 The published evaluation covers CUDA and Metal. A third backend, such as ROCm, is not part of this repository.
-A port needs the following pieces, each local to one place:
+A port needs the following pieces, each local to one place. For ROCm, [`measurements.md`](measurements.md) ("AMD") says what is
+already in place and what is missing:
 
 | piece | where |
 |---|---|

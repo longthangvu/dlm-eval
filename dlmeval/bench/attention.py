@@ -188,9 +188,7 @@ def build_tvm(impl: str, shape: dict, dtype: str, target, step_rows: list[int], 
 
 
 def tvm_device(host: str):
-    import tvm_tirx  # noqa: PLC0415
-
-    return tvm_tirx.metal(0) if presets.backend(host) == "metal" else tvm_tirx.cuda(0)
+    return presets.local_device(host)
 
 
 class TooSlow(Exception):

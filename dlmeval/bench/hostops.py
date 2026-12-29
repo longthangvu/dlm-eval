@@ -82,13 +82,13 @@ def vm_call(model: str, artifact_dir: str, device: str, iters: int = 200, repeat
     import torch  # noqa: PLC0415
 
     from dlmeval import artifact  # noqa: PLC0415
-    from dlmeval import hf  # noqa: PLC0415
+    from dlmeval import hf, presets  # noqa: PLC0415
     from dlmeval.select import kind_bench  # noqa: PLC0415
     from dlmeval.run.bare_runner import BareForward  # noqa: PLC0415
     from dlmeval.port import get  # noqa: PLC0415
 
     port = get(model)
-    loaded = artifact.load(artifact.resolve(artifact_dir), "metal:0" if device.startswith("mps") else device)
+    loaded = artifact.load(artifact.resolve(artifact_dir), presets.tvm_device(device))
     adaptations = tuple((loaded.meta or {}).get("adaptations", ()))
     cfg = hf.config(port.hf_id, port.hf_revision)
     spec = port.bare(cfg, adaptations=adaptations) if adaptations else port.bare(cfg)

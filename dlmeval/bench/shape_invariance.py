@@ -430,7 +430,7 @@ def main(argv=None):
     host = a.host or presets.current()
     kind = presets.backend(host)
     DTYPE = a.dtype or ("float16" if kind == "metal" else "bfloat16")
-    dev = tvm_tirx.metal(0) if kind == "metal" else tvm_tirx.cuda(0)
+    dev = presets.local_device(host)
     target = tvm_tirx.target.Target.from_device(dev)
     tdev = "mps" if kind == "metal" else "cuda"
     impls = ["torch", "tvm_static", "tvm_dyn"] + (["tvm_cublas"] if kind == "cuda" else [])

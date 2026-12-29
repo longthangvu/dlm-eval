@@ -20,7 +20,7 @@ from pathlib import Path
 
 from dlmeval import paths
 
-TORCH_DEVICE = {"cuda": "cuda", "metal": "mps"}  # backend -> torch device type
+TORCH_DEVICE = {"cuda": "cuda", "rocm": "cuda", "metal": "mps"}  # backend -> torch device type
 
 
 @functools.cache
@@ -40,7 +40,7 @@ def get(name: str) -> dict:
 
 
 def backend(name: str) -> str:
-    """cuda | metal."""
+    """cuda | rocm | metal."""
     return get(name)["backend"]
 
 
@@ -61,6 +61,13 @@ def tvm_device(torch_device) -> str:
     if kind == "cuda":
         kind = backend(current())
     return f"{kind}:{index or 0}"
+
+
+def local_device(name: str):
+    """TVM's device 0 of preset `name`'s backend: tvm_tirx.cuda(0), .rocm(0) or .metal(0)."""
+    import tvm_tirx  # noqa: PLC0415
+
+    return getattr(tvm_tirx, backend(name))(0)
 
 
 def make_target(name: str):

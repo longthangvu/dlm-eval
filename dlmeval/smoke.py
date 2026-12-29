@@ -34,10 +34,9 @@ def environment(preset: str) -> dict:
         env["gpu"] = torch.cuda.get_device_name(0)
     try:
         import tvm  # noqa: PLC0415
-        import tvm_tirx  # noqa: PLC0415
 
         env["tvm"] = str(Path(tvm.__file__).resolve().parent)
-        dev = tvm_tirx.cuda(0) if presets.backend(preset) == "cuda" else tvm_tirx.metal(0)
+        dev = presets.local_device(preset)
         env["tvm_device_exists"] = bool(dev.exist)
     except Exception as e:  # noqa: BLE001
         env["tvm_error"] = f"{type(e).__name__}: {e}"

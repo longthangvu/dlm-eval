@@ -57,7 +57,7 @@ def bench(model: str, artifact_dir: str, pasts: list[int], device: str = "cuda:0
     from dlmeval.run.bare_runner import BareForward  # noqa: PLC0415
 
     port = get(model)
-    dev_spec = "metal:0" if device.startswith("mps") else device
+    dev_spec = presets.tvm_device(device)
     loaded = artifact.load(artifact.resolve(artifact_dir), dev_spec)
     adaptations = tuple((loaded.meta or {}).get("adaptations", ()))
     cfg = hf.config(port.hf_id, port.hf_revision)

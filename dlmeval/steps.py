@@ -50,7 +50,7 @@ from dlmeval import configs, paths, presets, protocol
 PY = sys.executable
 CALIB = ("gsm8k", "humaneval")
 SUITE_TASKS = ("gsm8k", "math500", "humaneval", "humaneval_plus", "mbpp", "mbpp_plus", "ifeval")
-COMPILE = {"cuda": "compile=dyn", "metal": "compile=auto"}  # B1 (configs/<model>.toml)
+COMPILE = {"cuda": "compile=dyn", "rocm": "compile=dyn", "metal": "compile=auto"}  # B1 (configs/<model>.toml)
 
 
 @dataclasses.dataclass

@@ -96,8 +96,13 @@ class Runner:
         """Start the peak-memory sampler; its baseline is the counter now (call before the model loads)."""
         if self.memory is not None or self.mem_sample_ms <= 0:
             return
+        import torch  # noqa: PLC0415
+
         from dlmeval import memory  # noqa: PLC0415
 
+        if str(self.device).startswith("cuda") and torch.version.hip:  # ROCm torch: the CUDA counter is NVIDIA's NVML
+            print("[memory] no peak-memory counter for ROCm: peak_mem_* is not recorded", flush=True)
+            return
         self.memory = memory.Sampler(memory.for_device(self.device), self.mem_sample_ms).start()
 
     def _instrument(self) -> None:

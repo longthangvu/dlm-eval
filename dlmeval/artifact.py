@@ -66,12 +66,12 @@ def read_meta(d: Path) -> dict:
 
 
 def device(spec: str):
-    """A TVM device from "cuda", "cuda:1", "metal:0", "cpu"."""
+    """A TVM device from "cuda", "cuda:1", "rocm:0", "metal:0", "cpu"."""
     import tvm_ffi  # noqa: PLC0415
 
     kind, _, index = spec.partition(":")
-    if kind not in ("cuda", "metal", "cpu"):
-        raise ValueError(f"unsupported device {spec!r} (expected cuda[:N], metal[:N] or cpu[:N])")
+    if kind not in ("cuda", "rocm", "metal", "cpu"):
+        raise ValueError(f"unsupported device {spec!r} (expected cuda[:N], rocm[:N], metal[:N] or cpu[:N])")
     return tvm_ffi.device(kind, int(index or 0))
 
 

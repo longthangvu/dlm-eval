@@ -119,6 +119,9 @@ def resolve(model: str, preset: str, name: str) -> Config:
     if c is None:
         raise SystemExit(f"{model}: configuration {name!r} does not apply on {preset} "
                          f"(configs/{model}.toml; available: {', '.join(names(model, preset))})")
+    if c.get("inductor") and "compile=" not in c.get("args", ""):  # it would run plain eager under B1's name
+        raise SystemExit(f"{model}: {name} has no compile mode for backend {presets.backend(preset)!r}; "
+                         f"add one to [configs.{name}] in configs/{model}.toml")
     build = builds(model, preset)[c["build"]] if c["backend"] == "bare" else None
     return Config(model, preset, name, c["backend"], c.get("args", ""), device, build,
                   inductor=bool(c.get("inductor")), note=c.get("note", ""))
